@@ -2,24 +2,25 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const video = $('video'), image = $('image'), preload = $('preload');
-  const fill = $('progressFill');
 
   // ---------- state ----------
-  let settings = null;
-  let items = [];          // library from server
+  let config = null;       // public player config (timings, display, pinRequired)
+  let items = [];          // library for the current mode
   let libVersion = -1;
   let libScanning = false;
+  let mode = 'public';     // 'public' | 'private'
+  let authToken = null;    // PIN session token, kept in memory only (reload = locked)
   let queue = [];          // play order (grows as we go; earlier entries = history)
-  let qi = -1;             // index into queue
-  let cur = null;          // current item
+  let qi = -1;
+  let cur = null;
   let hold = false;        // auto-advance paused
-  let timer = null;        // { kind: 'image'|'after', total, remaining }
-  let token = 0;           // guards stale async callbacks
+  let timer = null;        // { kind: 'image'|'after', total, remaining, started }
+  let seq = 0;             // guards stale async callbacks
   let started = false;
   let muted = false;
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
 
-  const mediaUrl = (it) => 'media/' + it.id;
+  const mediaUrl = (it) => 'media/' + it.id + (it.s === 'prv' && authToken ? '?t=' + encodeURIComponent(authToken) : '');
 
   // ---------- utils ----------
   function shuffle(arr) {
@@ -40,26 +41,88 @@
     const c = $('centerIcon'); c.textContent = symbol; c.classList.add('show');
     clearTimeout(iconTimer); iconTimer = setTimeout(() => c.classList.remove('show'), 350);
   }
-  async function api(path, opts) {
-    const r = await fetch(path, opts);
+  async function api(path, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (authToken) headers['X-Reelbox-Token'] = authToken;
+    const r = await fetch(path, { ...opts, headers });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || r.statusText);
+    if (!r.ok) { const e = new Error(j.error || r.statusText); e.status = r.status; throw e; }
     return j;
   }
-  const folderLabel = (f) => f === '' ? 'All media (root)' : '/' + f;
+  function fmt(sec) {
+    if (!Number.isFinite(sec) || sec < 0) sec = 0;
+    sec = Math.floor(sec);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  // ---------- PIN ----------
+  let pinResolve = null;
+  function askPin(title) {
+    if (config && !config.pinRequired) {
+      return api('api/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then((r) => r.token).catch(() => null);
+    }
+    $('pinTitle').textContent = title || 'Enter PIN';
+    $('pinErr').textContent = '';
+    $('pinInput').value = '';
+    $('pinModal').hidden = false;
+    setTimeout(() => $('pinInput').focus(), 30);
+    return new Promise((resolve) => { pinResolve = resolve; });
+  }
+  function closePin(result) {
+    $('pinModal').hidden = true;
+    $('pinInput').blur();
+    const r = pinResolve; pinResolve = null;
+    if (r) r(result);
+  }
+  $('pinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = $('pinInput').value;
+    if (!pin) return;
+    try {
+      const r = await fetch('api/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j.token) closePin(j.token);
+      else { $('pinErr').textContent = j.error || 'Wrong PIN'; $('pinInput').value = ''; $('pinInput').focus(); }
+    } catch { $('pinErr').textContent = 'Cannot reach server'; }
+  });
+  $('pinCancel').onclick = () => closePin(null);
+  $('pinModal').addEventListener('pointerdown', (e) => { if (e.target.id === 'pinModal') closePin(null); });
+
+  async function dropToken() {
+    if (!authToken) return;
+    const t = authToken; authToken = null;
+    fetch('api/lock', { method: 'POST', headers: { 'X-Reelbox-Token': t } }).catch(() => {});
+  }
+
+  // Hidden zone in the control bar: enter / leave private mode
+  $('secretZone').addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (mode === 'private') { await enterPublic(); return; }
+    if (!authToken) {
+      const t = await askPin('Enter PIN');
+      if (!t) return;
+      authToken = t;
+    }
+    mode = 'private';
+    await switchLibrary();
+    flash('🔓');
+  });
+  async function enterPublic() {
+    mode = 'public';
+    if ($('settings').hidden) await dropToken();
+    await switchLibrary();
+    flash('🔒');
+  }
 
   // ---------- queue ----------
   function extendQueue() {
     if (!items.length) return;
-    let batch = shuffle(items);
+    const batch = shuffle(items);
     const last = queue[queue.length - 1];
     if (last && batch.length > 1 && batch[0].id === last.id) batch.push(batch.shift());
     queue = queue.concat(batch);
-  }
-  function rebuildQueueAfterLibraryChange() {
-    const keep = qi >= 0 ? queue.slice(0, qi + 1) : [];
-    queue = keep;
-    extendQueue();
   }
 
   // ---------- playback ----------
@@ -68,13 +131,22 @@
     video.removeAttribute('src');
     video.load();
   }
+  function clearStage() {
+    seq++; cur = null; timer = null; qi = -1; queue = [];
+    stopVideo(); video.hidden = true;
+    image.hidden = true; image.removeAttribute('src');
+    $('infoName').textContent = ''; $('infoPos').textContent = '';
+    $('emptyMsg').hidden = items.length > 0;
+    updateButtons();
+  }
 
   function show(i) {
-    if (!items.length) { toast('No media found — open Settings to choose folders'); return; }
+    if (!items.length) { clearStage(); return; }
     if (i < 0) return;
     while (i >= queue.length) extendQueue();
+    $('emptyMsg').hidden = true;
     qi = i; cur = queue[i]; timer = null;
-    const my = ++token;
+    const my = ++seq;
     updateInfo();
 
     if (cur.t === 'v') {
@@ -85,9 +157,8 @@
       video.src = mediaUrl(cur);
       const p = video.play();
       if (p) p.catch((err) => {
-        if (my !== token) return;
+        if (my !== seq) return;
         if (err.name === 'NotAllowedError') {
-          // Browser refused to autoplay with sound — fall back to muted so the show keeps going
           video.muted = true;
           video.play().catch(() => {});
           toast('Browser blocked sound — press M or the speaker to unmute');
@@ -96,8 +167,8 @@
     } else {
       stopVideo(); video.hidden = true;
       image.hidden = false;
-      image.onload = () => { if (my === token) startTimer('image', settings.imageDuration); };
-      image.onerror = () => { if (my === token) skipBroken(); };
+      image.onload = () => { if (my === seq) startTimer('image', config.imageDuration); };
+      image.onerror = () => { if (my === seq) skipBroken(); };
       image.src = mediaUrl(cur);
     }
     preloadNext();
@@ -106,15 +177,13 @@
 
   function skipBroken() {
     toast('Could not play ' + (cur ? cur.n.split('/').pop() : 'file') + ' — skipping');
-    const my = token;
-    setTimeout(() => { if (my === token) next(); }, 1200);
+    const my = seq;
+    setTimeout(() => { if (my === seq) next(); }, 1200);
   }
-
   function preloadNext() {
     const n = queue[qi + 1];
     if (n && n.t === 'i') preload.src = mediaUrl(n);
   }
-
   function startTimer(kind, seconds) {
     const total = Math.max(0, seconds) * 1000;
     timer = { kind, total, remaining: total };
@@ -125,7 +194,6 @@
     if (qi > 0) show(qi - 1);
     else { replay(); toast('Start of history'); }
   }
-
   function replay() {
     if (!cur) return;
     if (cur.t === 'v') {
@@ -138,12 +206,10 @@
     }
     updateButtons();
   }
-
-  // Play/pause: for a video, pauses the video itself; for an image, freezes its timer (same as auto-advance pause)
   function togglePlay() {
     if (!cur) return;
     if (cur.t === 'v') {
-      if (timer && timer.kind === 'after') { replay(); return; }  // ended & counting down → watch again
+      if (timer && timer.kind === 'after') { replay(); return; }
       if (video.paused) { video.play().catch(() => {}); flash('▶'); }
       else { video.pause(); flash('❚❚'); }
     } else {
@@ -152,14 +218,12 @@
     }
     updateButtons();
   }
-
   function setHold(v) {
     hold = v;
-    if (cur && cur.t === 'v') video.loop = hold;   // while held, videos loop instead of ending
+    if (cur && cur.t === 'v') video.loop = hold;
     $('holdBadge').hidden = !hold;
     updateButtons();
   }
-
   function setMuted(v) {
     muted = v; video.muted = v;
     try { localStorage.setItem('reelbox.muted', v ? '1' : '0'); } catch {}
@@ -168,32 +232,70 @@
 
   video.addEventListener('ended', () => {
     if (hold) return;
-    const d = Number(settings.videoDelay) || 0;
+    const d = Number(config.videoDelay) || 0;
     if (d <= 0) next(); else startTimer('after', d);
     updateButtons();
   });
   video.addEventListener('error', () => { if (video.getAttribute('src')) skipBroken(); });
   video.addEventListener('play', updateButtons);
   video.addEventListener('pause', updateButtons);
-  video.addEventListener('volumechange', () => { if (video.muted !== muted && !video.muted) setMuted(false); });
 
-  // One animation loop drives timers and the progress bar
+  // ---------- timeline ----------
+  const tl = $('timeline'), tBar = $('tBar'), tFill = $('tFill'), tKnob = $('tKnob');
+  let lastLabels = '';
+  function timelineState() {
+    // returns { elapsed, total, frac, countdown } in seconds
+    if (!cur) return { elapsed: 0, total: 0, frac: 0, countdown: false };
+    if (timer && timer.kind === 'after') {
+      const total = timer.total / 1000, left = Math.max(0, timer.remaining / 1000);
+      return { elapsed: video.duration || 0, total: video.duration || 0, frac: total ? left / total : 0, countdown: true, left };
+    }
+    if (cur.t === 'v') {
+      const d = video.duration;
+      return { elapsed: video.currentTime || 0, total: Number.isFinite(d) ? d : 0, frac: d ? video.currentTime / d : 0, countdown: false };
+    }
+    const total = (timer ? timer.total : config.imageDuration * 1000) / 1000;
+    const elapsed = timer ? (timer.total - timer.remaining) / 1000 : 0;
+    return { elapsed, total, frac: total ? elapsed / total : 0, countdown: false };
+  }
+  function renderTimeline() {
+    const st = timelineState();
+    const pct = (Math.max(0, Math.min(1, st.frac)) * 100).toFixed(2) + '%';
+    tFill.style.width = pct; tKnob.style.left = pct;
+    tl.classList.toggle('countdown', st.countdown);
+    const a = st.countdown ? fmt(st.elapsed) : fmt(st.elapsed);
+    const b = st.countdown ? `next in ${Math.ceil(st.left)}s` : fmt(st.total);
+    const labels = a + '|' + b;
+    if (labels !== lastLabels) { $('tElapsed').textContent = a; $('tTotal').textContent = b; lastLabels = labels; }
+  }
+  // click / drag on the bar to seek (videos) or move the image timer
+  let dragging = false;
+  function seekTo(clientX) {
+    if (!cur) return;
+    const r = tBar.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    if (cur.t === 'v' && video.duration) {
+      if (timer && timer.kind === 'after') { timer = null; video.play().catch(() => {}); }
+      video.currentTime = f * video.duration;
+    } else if (cur.t === 'i' && timer) {
+      timer.remaining = timer.total * (1 - f);
+    }
+  }
+  tBar.addEventListener('pointerdown', (e) => { dragging = true; tBar.classList.add('drag'); tBar.setPointerCapture(e.pointerId); seekTo(e.clientX); });
+  tBar.addEventListener('pointermove', (e) => { if (dragging) seekTo(e.clientX); });
+  const endDrag = () => { dragging = false; tBar.classList.remove('drag'); updateButtons(); };
+  tBar.addEventListener('pointerup', endDrag);
+  tBar.addEventListener('pointercancel', endDrag);
+
+  // One animation loop drives timers and the timeline
   let lastT = performance.now();
   function frame(t) {
     const dt = t - lastT; lastT = t;
-    if (timer && !hold && !document.hidden) {
+    if (timer && !hold && !document.hidden && !dragging) {
       timer.remaining -= dt;
       if (timer.remaining <= 0) { timer = null; next(); }
     }
-    let pct = 0, countdown = false;
-    if (timer) {
-      if (timer.kind === 'image') pct = timer.total ? 1 - timer.remaining / timer.total : 1;
-      else { pct = timer.total ? timer.remaining / timer.total : 0; countdown = true; }
-    } else if (cur && cur.t === 'v' && video.duration) {
-      pct = video.currentTime / video.duration;
-    }
-    fill.style.width = (Math.max(0, Math.min(1, pct)) * 100).toFixed(2) + '%';
-    fill.classList.toggle('countdown', countdown);
+    renderTimeline();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -210,18 +312,17 @@
     $('icoPlay').innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
     $('icoMute').innerHTML = `<path d="${muted ? MUTE_PATH : SOUND_PATH}"/>`;
     $('btnHold').classList.toggle('off', hold);
-    // keep controls visible whenever something is paused
     document.body.classList.toggle('paused', !playing);
   }
   function updateInfo() {
     if (!cur) return;
-    $('infoName').textContent = cur.n.split('/').pop();
-    $('infoName').title = cur.n;
-    $('infoPos').textContent = `${cur.n.includes('/') ? cur.n.split('/').slice(0, -1).join('/') : ''}`;
+    const parts = cur.n.split('/');
+    $('infoName').textContent = parts.pop();
+    $('infoPos').textContent = parts.join('/');
   }
-  function applyDisplaySettings() {
-    document.body.classList.toggle('cover', settings.fit === 'cover');
-    document.body.classList.toggle('noinfo', !settings.showInfo);
+  function applyDisplay() {
+    document.body.classList.toggle('cover', config.fit === 'cover');
+    document.body.classList.toggle('noinfo', !config.showInfo);
   }
 
   // auto-hide controls
@@ -230,7 +331,7 @@
     document.body.classList.remove('idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!$('settings').hidden || document.body.classList.contains('paused')) return wake();
+      if (!$('settings').hidden || !$('pinModal').hidden || document.body.classList.contains('paused')) return wake();
       document.body.classList.add('idle');
     }, 3000);
   }
@@ -251,10 +352,9 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
-  // tap = play/pause, swipe up = next, swipe down = previous
   let down = null;
   const stage = $('stage');
-  stage.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; });
+  stage.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
   stage.addEventListener('pointerup', (e) => {
     if (!down || !started) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
@@ -272,6 +372,7 @@
   }, { passive: true });
 
   document.addEventListener('keydown', (e) => {
+    if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
     if (!started) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('btnStart').click(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -283,27 +384,47 @@
       case 'a': case 'A': $('btnHold').click(); break;
       case 'm': case 'M': setMuted(!muted); break;
       case 'f': case 'F': toggleFullscreen(); break;
-      case 's': case 'S': openSettings(); break;
     }
   });
 
   // ---------- library ----------
-  async function refreshLibrary() {
+  async function fetchLibrary(sinceVersion) {
+    return api(`api/library?scope=${mode}&since=${sinceVersion}`);
+  }
+  // Load the library for the current mode from scratch and restart playback
+  async function switchLibrary() {
     try {
-      const lib = await api('api/library?since=' + libVersion);
+      const lib = await fetchLibrary(-1);
+      items = lib.items || []; libVersion = lib.version; libScanning = lib.scanning;
+    } catch (e) {
+      if (e.status === 401 && mode === 'private') { authToken = null; mode = 'public'; return switchLibrary(); }
+      items = [];
+    }
+    queue = []; qi = -1;
+    if (started) { if (items.length) show(0); else clearStage(); }
+    updateStatus({});
+  }
+
+  let pollTimer;
+  async function poll() {
+    clearTimeout(pollTimer);
+    try {
+      const lib = await fetchLibrary(libVersion);
       libScanning = lib.scanning;
       if (lib.items) {
-        const first = libVersion < 0;
-        libVersion = lib.version;
-        items = lib.items;
-        if (!first && started) rebuildQueueAfterLibraryChange();
-        if (started && !cur && items.length) show(0);
+        libVersion = lib.version; items = lib.items;
+        if (started) {
+          queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
+          extendQueue();
+          if (!cur && items.length) show(qi + 1);
+        }
       }
       updateStatus(lib);
     } catch (e) {
-      updateStatus({ error: e.message });
+      if (e.status === 401 && mode === 'private') { await enterPublic(); }
+      else updateStatus({ error: e.message });
     }
-    setTimeout(refreshLibrary, libScanning ? 3000 : 60000);
+    pollTimer = setTimeout(poll, libScanning ? 2000 : 60000);
   }
 
   function updateStatus(lib) {
@@ -313,102 +434,115 @@
       : `${vids} videos · ${imgs} images`;
     $('libStatus').textContent = txt;
     if (!started) {
-      const btn = $('btnStart'), msg = $('startMsg');
-      if (!settings.folders.length) {
-        msg.textContent = 'No folders selected yet.';
-        btn.textContent = 'Choose folders'; btn.disabled = false; btn.dataset.mode = 'settings';
-      } else if (!items.length) {
-        msg.textContent = libScanning ? 'Scanning your folders…' : 'No playable media found in the selected folders.';
-        btn.textContent = 'Choose folders'; btn.disabled = libScanning; btn.dataset.mode = 'settings';
-      } else {
-        msg.textContent = txt;
-        btn.textContent = '▶ Start'; btn.disabled = false; btn.dataset.mode = 'start';
-      }
+      $('startMsg').textContent = items.length ? txt : (libScanning ? 'Scanning your folders…' : 'Ready');
+      $('btnStart').disabled = false;
     }
   }
 
   $('btnStart').onclick = () => {
-    if ($('btnStart').dataset.mode === 'settings') { openSettings(); return; }
     started = true;
     $('startOverlay').hidden = true;
-    queue = []; qi = -1; extendQueue();
-    show(0);   // runs inside the click, so the browser allows sound
+    queue = []; qi = -1;
+    if (items.length) show(0); else clearStage();   // runs inside the click, so sound is allowed
     wake();
   };
 
   // ---------- settings panel ----------
-  let draft = null;
-  function openSettings() {
-    draft = JSON.parse(JSON.stringify(settings));
-    $('setSubfolders').checked = draft.includeSubfolders;
-    $('setVideoDelay').value = draft.videoDelay;
-    $('setImageDuration').value = draft.imageDuration;
-    $('setVideos').checked = draft.includeVideos;
-    $('setImages').checked = draft.includeImages;
-    $('setInfo').checked = draft.showInfo;
-    $('setFit').value = draft.fit;
-    renderSelected();
-    browse(draft.folders[0] ? draft.folders[0].split('/').slice(0, -1).join('/') : '');
+  let draft = null, draftSources = '';
+  const sourcesOf = (s) => JSON.stringify([s.publicFolders, s.privateFolders, s.privateIncludesPublic, s.includeSubfolders, s.includeVideos, s.includeImages]);
+  async function openSettings() {
+    if (!authToken) {
+      const t = await askPin('Enter PIN for settings');
+      if (!t) return;
+      authToken = t;
+    }
+    let s;
+    try { s = await api('api/settings'); }
+    catch (e) {
+      if (e.status === 401) { authToken = null; if (mode === 'private') await enterPublic(); return openSettings(); }
+      toast('Could not load settings: ' + e.message); return;
+    }
+    draft = s; draftSources = sourcesOf(s);
+    $('setSubfolders').checked = s.includeSubfolders;
+    $('setVideoDelay').value = s.videoDelay;
+    $('setImageDuration').value = s.imageDuration;
+    $('setVideos').checked = s.includeVideos;
+    $('setImages').checked = s.includeImages;
+    $('setInfo').checked = s.showInfo;
+    $('setFit').value = s.fit;
+    $('setPrivateIncludesPublic').checked = s.privateIncludesPublic;
+    document.querySelectorAll('.picker').forEach((el) => initPicker(el));
     $('settings').hidden = false;
   }
-  function closeSettings() { $('settings').hidden = true; draft = null; }
+  async function closeSettings() {
+    $('settings').hidden = true; draft = null;
+    if (mode === 'public') await dropToken();   // settings-only unlock ends when the panel closes
+  }
   $('btnCloseSettings').onclick = closeSettings;
   $('settings').addEventListener('pointerdown', (e) => { if (e.target.id === 'settings') closeSettings(); });
 
-  function renderSelected() {
-    const ul = $('selectedFolders'); ul.innerHTML = '';
-    if (!draft.folders.length) {
-      const li = document.createElement('li'); li.className = 'empty';
-      li.textContent = 'None yet — add folders from the list below.'; ul.appendChild(li); return;
-    }
-    draft.folders.forEach((f) => {
-      const li = document.createElement('li');
-      const s = document.createElement('span'); s.textContent = folderLabel(f);
-      const b = document.createElement('button'); b.textContent = '✕'; b.title = 'Remove';
-      b.onclick = () => { draft.folders = draft.folders.filter((x) => x !== f); renderSelected(); browse(currentBrowse); };
-      li.append(s, b); ul.appendChild(li);
-    });
-  }
+  // Folder picker (one per root)
+  function initPicker(el) {
+    const root = el.dataset.root;
+    const key = root === 'private' ? 'privateFolders' : 'publicFolders';
+    el.innerHTML = '<ul class="selected"></ul><div class="browser"><div class="crumb"></div><ul class="list"></ul></div>';
+    const selUl = el.querySelector('.selected'), crumb = el.querySelector('.crumb'), list = el.querySelector('.list');
+    let here = '';
+    const label = (f) => f === '' ? `Entire ${root} root` : '/' + f;
 
-  let currentBrowse = '';
-  async function browse(p) {
-    currentBrowse = p;
-    const list = $('browserList'), crumb = $('browserPath');
-    list.innerHTML = '<li class="msg">Loading…</li>';
-    let data;
-    try { data = await api('api/browse?path=' + encodeURIComponent(p)); }
-    catch (e) {
-      if (p) return browse('');
-      list.innerHTML = ''; const li = document.createElement('li'); li.className = 'msg';
-      li.textContent = e.message; list.appendChild(li); return;
+    function renderSelected() {
+      selUl.innerHTML = '';
+      if (!draft[key].length) {
+        const li = document.createElement('li'); li.className = 'empty';
+        li.textContent = 'None selected — add folders below.'; selUl.appendChild(li); return;
+      }
+      draft[key].forEach((f) => {
+        const li = document.createElement('li');
+        const s = document.createElement('span'); s.textContent = label(f);
+        const b = document.createElement('button'); b.textContent = '✕'; b.title = 'Remove';
+        b.onclick = () => { draft[key] = draft[key].filter((x) => x !== f); renderSelected(); browse(here); };
+        li.append(s, b); selUl.appendChild(li);
+      });
     }
-    if (currentBrowse !== p) return;
-    // breadcrumb
-    crumb.innerHTML = '';
-    const parts = p ? p.split('/') : [];
-    const mk = (label, target) => { const a = document.createElement('a'); a.textContent = label; a.onclick = () => browse(target); return a; };
-    crumb.appendChild(mk('Media', ''));
-    parts.forEach((part, i) => { crumb.append(' / '); crumb.appendChild(mk(part, parts.slice(0, i + 1).join('/'))); });
+    async function browse(p) {
+      here = p;
+      list.innerHTML = '<li class="msg">Loading…</li>';
+      let data;
+      try { data = await api(`api/browse?root=${root}&path=${encodeURIComponent(p)}`); }
+      catch (e) {
+        if (p) return browse('');
+        crumb.textContent = ''; list.innerHTML = '';
+        const li = document.createElement('li'); li.className = 'msg'; li.textContent = e.message; list.appendChild(li); return;
+      }
+      if (here !== p) return;
+      crumb.innerHTML = '';
+      const parts = p ? p.split('/') : [];
+      const mk = (txt, target) => { const a = document.createElement('a'); a.textContent = txt; a.onclick = () => browse(target); return a; };
+      crumb.appendChild(mk(root === 'private' ? 'Private root' : 'Public root', ''));
+      parts.forEach((part, i) => { crumb.append(' / '); crumb.appendChild(mk(part, parts.slice(0, i + 1).join('/'))); });
 
-    list.innerHTML = '';
-    const row = (label, target, cls, canOpen) => {
-      const li = document.createElement('li'); if (cls) li.className = cls;
-      const o = document.createElement('button'); o.className = 'open'; o.textContent = label;
-      if (canOpen) o.onclick = () => browse(target);
-      const a = document.createElement('button'); a.className = 'add';
-      const added = draft.folders.includes(target);
-      a.textContent = added ? '✓ Added' : '+ Add'; a.disabled = added;
-      a.onclick = () => { draft.folders.push(target); renderSelected(); browse(currentBrowse); };
-      li.append(o, a); list.appendChild(li);
-    };
-    row(p ? 'This folder' : 'All media (root)', p, 'here', false);
-    if (data.parent !== null) {
-      const li = document.createElement('li');
-      const o = document.createElement('button'); o.className = 'open'; o.textContent = '⬑ Up';
-      o.onclick = () => browse(data.parent); li.appendChild(o); list.appendChild(li);
+      list.innerHTML = '';
+      const row = (txt, target, cls, canOpen) => {
+        const li = document.createElement('li'); if (cls) li.className = cls;
+        const o = document.createElement('button'); o.className = 'open'; o.textContent = txt;
+        if (canOpen) o.onclick = () => browse(target);
+        const a = document.createElement('button'); a.className = 'add';
+        const added = draft[key].includes(target);
+        a.textContent = added ? '✓ Added' : '+ Add'; a.disabled = added;
+        a.onclick = () => { draft[key].push(target); renderSelected(); browse(here); };
+        li.append(o, a); list.appendChild(li);
+      };
+      row(p ? 'This folder' : `Entire ${root} root`, p, 'here', false);
+      if (data.parent !== null) {
+        const li = document.createElement('li');
+        const o = document.createElement('button'); o.className = 'open'; o.textContent = '⬑ Up';
+        o.onclick = () => browse(data.parent); li.appendChild(o); list.appendChild(li);
+      }
+      data.dirs.forEach((d) => row('📁 ' + d.name, d.path, '', true));
+      if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders'; list.appendChild(li); }
     }
-    data.dirs.forEach((d) => row('📁 ' + d.name, d.path, '', true));
-    if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders'; list.appendChild(li); }
+    renderSelected();
+    browse(draft[key][0] ? draft[key][0].split('/').slice(0, -1).join('/') : '');
   }
 
   $('btnSave').onclick = async () => {
@@ -421,41 +555,41 @@
       includeImages: $('setImages').checked,
       showInfo: $('setInfo').checked,
       fit: $('setFit').value,
+      privateIncludesPublic: $('setPrivateIncludesPublic').checked,
     };
-    const prevSources = JSON.stringify([settings.folders, settings.includeSubfolders, settings.includeVideos, settings.includeImages]);
-    try {
-      settings = await api('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    } catch (e) { toast('Save failed: ' + e.message, 4000); return; }
-    applyDisplaySettings();
-    closeSettings();
-    const changed = prevSources !== JSON.stringify([settings.folders, settings.includeSubfolders, settings.includeVideos, settings.includeImages]);
-    if (changed) { libScanning = true; toast('Saved — rescanning folders…'); setTimeout(refreshNow, 400); }
-    else toast('Saved', 1200);
-    if (!started) updateStatus({});
+    let saved;
+    try { saved = await api('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch (e) { toast('Save failed: ' + e.message, 4000); return; }
+    config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo };
+    applyDisplay();
+    await closeSettings();
+    if (sourcesOf(saved) === draftSources) { toast('Saved', 1200); return; }
+    toast('Saved — rescanning…', 1500);
+    libScanning = true;
+    setTimeout(async () => { await waitForScan(); await switchLibrary(); }, 300);
   };
-  $('btnRescan').onclick = async () => {
-    try { await api('api/rescan', { method: 'POST' }); libScanning = true; $('libStatus').textContent = 'Scanning…'; setTimeout(refreshNow, 400); }
-    catch (e) { toast('Rescan failed: ' + e.message); }
-  };
-  let refreshPending = false;
-  async function refreshNow() {
-    if (refreshPending) return; refreshPending = true;
-    try {
-      const lib = await api('api/library?since=' + libVersion);
-      libScanning = lib.scanning;
-      if (lib.items) { libVersion = lib.version; items = lib.items; if (started) { rebuildQueueAfterLibraryChange(); if (!cur && items.length) show(qi + 1); } }
-      updateStatus(lib);
-      if (lib.scanning) { refreshPending = false; return setTimeout(refreshNow, 1500); }
-    } catch {}
-    refreshPending = false;
+  async function waitForScan() {
+    for (let i = 0; i < 600; i++) {
+      try { const r = await api('api/library?scope=public&meta=1'); if (!r.scanning) return; } catch { return; }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
   }
+  $('btnRescan').onclick = async () => {
+    try {
+      await api('api/rescan', { method: 'POST' });
+      $('libStatus').textContent = 'Scanning…';
+      await waitForScan();
+      await switchLibrary();
+    } catch (e) { toast('Rescan failed: ' + e.message); }
+  };
 
   // ---------- boot ----------
   (async () => {
-    try { settings = await api('api/settings'); }
+    try { config = await api('api/config'); }
     catch (e) { $('startMsg').textContent = 'Cannot reach server: ' + e.message; return; }
-    applyDisplaySettings();
+    applyDisplay();
     updateButtons();
-    refreshLibrary();
+    await switchLibrary();
+    poll();
   })();
 })();

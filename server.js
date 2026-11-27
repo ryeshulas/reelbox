@@ -8,11 +8,16 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 
-const PORT = parseInt(process.env.PORT || '8080', 10);
-const MEDIA_ROOT = path.resolve(process.env.MEDIA_ROOT || '/media');
+const PORT = parseInt(process.env.PORT || '8788', 10);
+const ROOTS = {
+  public: path.resolve(process.env.PUBLIC_ROOT || '/media/public'),
+  private: path.resolve(process.env.PRIVATE_ROOT || '/media/private'),
+};
 const CONFIG_DIR = path.resolve(process.env.CONFIG_DIR || '/config');
 const SETTINGS_FILE = path.join(CONFIG_DIR, 'settings.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const PIN = String(process.env.PIN || '').trim();
+const SESSION_HOURS = parseFloat(process.env.SESSION_HOURS || '12');
 const AUTH_USER = process.env.AUTH_USER || '';
 const AUTH_PASS = process.env.AUTH_PASS || '';
 const RESCAN_MINUTES = parseFloat(process.env.RESCAN_INTERVAL_MINUTES || '30');
@@ -29,43 +34,55 @@ const IMAGE_TYPES = {
 const STATIC_TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json',
 };
 // Folders NAS systems create that should never be scanned
 const SKIP_DIRS = new Set(['@eaDir', '#recycle', '#snapshot', '@Recycle', '@Recently-Snapshot',
   '.@__thumb', 'lost+found', '$RECYCLE.BIN', 'System Volume Information']);
 
+const SCOPES = { public: 'pub', private: 'prv' };       // root key -> id prefix
+const PREFIX_ROOT = { pub: 'public', prv: 'private' };
+
 const DEFAULT_SETTINGS = {
-  folders: [],            // paths relative to MEDIA_ROOT
+  publicFolders: [],          // relative to PUBLIC_ROOT ('' = the whole root)
+  privateFolders: [],         // relative to PRIVATE_ROOT
+  privateIncludesPublic: false,
   includeSubfolders: true,
   includeVideos: true,
   includeImages: true,
-  videoDelay: 2,          // seconds to wait after a video ends
-  imageDuration: 8,       // seconds an image is shown
-  fit: 'contain',         // contain | cover
-  showInfo: true,         // show file name overlay
+  videoDelay: 2,              // seconds to wait after a video ends
+  imageDuration: 8,           // seconds an image is shown
+  fit: 'contain',             // contain | cover
+  showInfo: true,             // show file name overlay
 };
 
 let settings = { ...DEFAULT_SETTINGS };
-let library = { version: 0, scanning: false, scannedAt: null, items: [], error: null };
+let library = { version: 0, scanning: false, scannedAt: null, public: [], private: [], error: null };
 
 // ---------- helpers ----------
 function log(...a) { console.log(new Date().toISOString(), ...a); }
 
-function resolveInRoot(rel) {
+function resolveIn(rootKey, rel) {
+  const root = ROOTS[rootKey];
+  if (!root) return null;
   rel = String(rel || '').replace(/\\/g, '/');
-  const abs = path.resolve(MEDIA_ROOT, '.' + path.sep + rel);
-  if (abs !== MEDIA_ROOT && !abs.startsWith(MEDIA_ROOT + path.sep)) return null;
+  const abs = path.resolve(root, '.' + path.sep + rel);
+  if (abs !== root && !abs.startsWith(root + path.sep)) return null;
   return abs;
 }
-function toRel(abs) { return path.relative(MEDIA_ROOT, abs).split(path.sep).join('/'); }
-const encId = (rel) => Buffer.from(rel, 'utf8').toString('base64url');
-const decId = (id) => { try { return Buffer.from(id, 'base64url').toString('utf8'); } catch { return null; } };
+const toRel = (root, abs) => path.relative(root, abs).split(path.sep).join('/');
+const encId = (prefix, rel) => Buffer.from(`${prefix}:${rel}`, 'utf8').toString('base64url');
+function decId(id) {
+  let s;
+  try { s = Buffer.from(id, 'base64url').toString('utf8'); } catch { return null; }
+  const i = s.indexOf(':');
+  if (i < 0) return null;
+  const rootKey = PREFIX_ROOT[s.slice(0, i)];
+  return rootKey ? { rootKey, rel: s.slice(i + 1) } : null;
+}
 
 function sendJson(res, code, obj) {
-  const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
+  res.end(JSON.stringify(obj));
 }
 function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
@@ -76,19 +93,55 @@ function readBody(req, limit = 1e6) {
   });
 }
 
+// ---------- PIN sessions ----------
+const sessions = new Map();        // token -> expiresAt
+const failures = new Map();        // ip -> { count, until }
+
+function clientIp(req) {
+  // Deliberately ignores X-Forwarded-For (spoofable). Behind a reverse proxy all
+  // clients share one bucket, which only makes PIN guessing harder.
+  return req.socket.remoteAddress || '?';
+}
+function pinMatches(given) {
+  const a = crypto.createHash('sha256').update(String(given)).digest();
+  const b = crypto.createHash('sha256').update(PIN).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+function newSession() {
+  const token = crypto.randomBytes(24).toString('base64url');
+  sessions.set(token, Date.now() + SESSION_HOURS * 3600e3);
+  return token;
+}
+function sessionOk(req, url) {
+  if (!PIN) return true;   // no PIN configured: nothing is locked
+  const token = req.headers['x-reelbox-token'] || url.searchParams.get('t');
+  if (!token) return false;
+  const exp = sessions.get(token);
+  if (!exp) return false;
+  if (exp < Date.now()) { sessions.delete(token); return false; }
+  return true;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const [t, exp] of sessions) if (exp < now) sessions.delete(t);
+  for (const [ip, f] of failures) if (f.until < now && now - f.last > 3600e3) failures.delete(ip);
+}, 10 * 60 * 1000).unref();
+
 // ---------- settings ----------
 function clampNum(v, lo, hi, dflt) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 }
+function cleanFolders(list, rootKey) {
+  return [...new Set(list
+    .map((f) => String(f).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
+    .filter((f) => resolveIn(rootKey, f) !== null))];
+}
 function sanitizeSettings(input, base) {
   const s = { ...base };
-  if (Array.isArray(input.folders)) {
-    s.folders = [...new Set(input.folders
-      .map((f) => String(f).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
-      .filter((f) => resolveInRoot(f) !== null))];
-  }
-  for (const k of ['includeSubfolders', 'includeVideos', 'includeImages', 'showInfo']) {
+  if (Array.isArray(input.publicFolders)) s.publicFolders = cleanFolders(input.publicFolders, 'public');
+  if (Array.isArray(input.privateFolders)) s.privateFolders = cleanFolders(input.privateFolders, 'private');
+  for (const k of ['includeSubfolders', 'includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   if ('videoDelay' in input) s.videoDelay = clampNum(input.videoDelay, 0, 3600, base.videoDelay);
@@ -96,6 +149,8 @@ function sanitizeSettings(input, base) {
   if (input.fit === 'contain' || input.fit === 'cover') s.fit = input.fit;
   return s;
 }
+const sourceKey = (s) => JSON.stringify([s.publicFolders, s.privateFolders, s.includeSubfolders, s.includeVideos, s.includeImages]);
+
 async function loadSettings() {
   try {
     const raw = JSON.parse(await fsp.readFile(SETTINGS_FILE, 'utf8'));
@@ -110,6 +165,10 @@ async function saveSettings() {
   await fsp.writeFile(tmp, JSON.stringify(settings, null, 2));
   await fsp.rename(tmp, SETTINGS_FILE);
 }
+const playerConfig = () => ({
+  videoDelay: settings.videoDelay, imageDuration: settings.imageDuration,
+  fit: settings.fit, showInfo: settings.showInfo, pinRequired: !!PIN,
+});
 
 // ---------- scanning ----------
 let scanQueued = false;
@@ -117,43 +176,48 @@ async function scan() {
   if (library.scanning) { scanQueued = true; return; }
   library.scanning = true; library.error = null;
   const started = Date.now();
-  const found = new Map();
   const { includeSubfolders, includeVideos, includeImages } = settings;
 
-  async function walk(dir, depth) {
-    let entries;
-    try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
-    catch (e) { log('Cannot read', dir, e.code || e.message); return; }
-    const subdirs = [];
-    for (const ent of entries) {
-      if (ent.name.startsWith('.')) continue;
-      const full = path.join(dir, ent.name);
-      let isDir = ent.isDirectory(), isFile = ent.isFile();
-      if (ent.isSymbolicLink()) {
-        try { const st = await fsp.stat(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
+  async function scanRoot(rootKey, folders) {
+    const root = ROOTS[rootKey], prefix = SCOPES[rootKey];
+    const found = new Map();
+    async function walk(dir, depth) {
+      let entries;
+      try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
+      catch (e) { log('Cannot read', dir, e.code || e.message); return; }
+      const subdirs = [];
+      for (const ent of entries) {
+        if (ent.name.startsWith('.')) continue;
+        const full = path.join(dir, ent.name);
+        let isDir = ent.isDirectory(), isFile = ent.isFile();
+        if (ent.isSymbolicLink()) {
+          try { const st = await fsp.stat(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
+        }
+        if (isDir) {
+          if (includeSubfolders && !SKIP_DIRS.has(ent.name) && depth < 40) subdirs.push(full);
+        } else if (isFile) {
+          const ext = path.extname(ent.name).toLowerCase();
+          const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
+          if (!t || (t === 'v' && !includeVideos) || (t === 'i' && !includeImages)) continue;
+          const rel = toRel(root, full);
+          if (!found.has(rel)) found.set(rel, { id: encId(prefix, rel), t, n: rel, s: prefix });
+        }
       }
-      if (isDir) {
-        if (includeSubfolders && !SKIP_DIRS.has(ent.name) && depth < 40) subdirs.push(full);
-      } else if (isFile) {
-        const ext = path.extname(ent.name).toLowerCase();
-        const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
-        if (!t || (t === 'v' && !includeVideos) || (t === 'i' && !includeImages)) continue;
-        const rel = toRel(full);
-        if (!found.has(rel)) found.set(rel, { id: encId(rel), t, n: rel });
-      }
+      for (const d of subdirs) await walk(d, depth + 1);
     }
-    for (const d of subdirs) await walk(d, depth + 1);
+    for (const f of folders) {
+      const abs = resolveIn(rootKey, f);
+      if (abs) await walk(abs, 0);
+    }
+    return [...found.values()];
   }
 
   try {
-    for (const f of settings.folders) {
-      const abs = resolveInRoot(f);
-      if (abs) await walk(abs, 0);
-    }
-    library.items = [...found.values()];
+    library.public = await scanRoot('public', settings.publicFolders);
+    library.private = await scanRoot('private', settings.privateFolders);
     library.version += 1;
     library.scannedAt = new Date().toISOString();
-    log(`Scan complete: ${library.items.length} items in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   } catch (e) {
     library.error = e.message; log('Scan failed:', e);
   } finally {
@@ -162,7 +226,7 @@ async function scan() {
   }
 }
 
-// ---------- media streaming ----------
+// ---------- file streaming ----------
 async function serveFile(req, res, abs, type, cache) {
   let st;
   try { st = await fsp.stat(abs); } catch { res.writeHead(404); return res.end('Not found'); }
@@ -192,8 +256,8 @@ async function serveFile(req, res, abs, type, cache) {
   fs.createReadStream(abs).on('error', () => res.destroy()).pipe(res);
 }
 
-// ---------- auth ----------
-function authorized(req) {
+// ---------- optional basic auth ----------
+function basicAuthOk(req) {
   if (!AUTH_USER || !AUTH_PASS) return true;
   const h = req.headers.authorization || '';
   if (!h.startsWith('Basic ')) return false;
@@ -208,61 +272,107 @@ async function handle(req, res) {
   const p = url.pathname;
 
   if (p === '/healthz') { res.writeHead(200); return res.end('ok'); }
-  if (!authorized(req)) {
+  if (!basicAuthOk(req)) {
     res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Reelbox"' }); return res.end('Authentication required');
   }
+  const authed = () => sessionOk(req, url);
+  const denied = () => sendJson(res, 401, { error: 'PIN required' });
 
-  if (p === '/api/settings' && req.method === 'GET') return sendJson(res, 200, settings);
+  // --- public endpoints ---
+  if (p === '/api/config' && req.method === 'GET') return sendJson(res, 200, playerConfig());
 
-  if (p === '/api/settings' && req.method === 'PUT') {
-    let input;
-    try { input = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
-    const before = JSON.stringify([settings.folders, settings.includeSubfolders, settings.includeVideos, settings.includeImages]);
-    settings = sanitizeSettings(input, settings);
-    try { await saveSettings(); } catch (e) { return sendJson(res, 500, { error: 'Could not save settings: ' + e.message }); }
-    const after = JSON.stringify([settings.folders, settings.includeSubfolders, settings.includeVideos, settings.includeImages]);
-    if (before !== after) scan();
-    return sendJson(res, 200, settings);
+  if (p === '/api/unlock' && req.method === 'POST') {
+    const ip = clientIp(req);
+    const f = failures.get(ip);
+    if (f && f.until > Date.now()) {
+      return sendJson(res, 429, { error: `Too many attempts — try again in ${Math.ceil((f.until - Date.now()) / 1000)}s` });
+    }
+    let body = {};
+    try { body = JSON.parse(await readBody(req, 4096) || '{}'); } catch {}
+    if (!PIN || pinMatches(body.pin ?? '')) {
+      failures.delete(ip);
+      return sendJson(res, 200, { token: newSession() });
+    }
+    const count = (f ? f.count : 0) + 1;
+    const lockMs = count >= 5 ? Math.min(15 * 60e3, 30e3 * 2 ** (count - 5)) : 0;
+    failures.set(ip, { count, until: Date.now() + lockMs, last: Date.now() });
+    log(`Wrong PIN from ${ip} (${count} failures)`);
+    await new Promise((r) => setTimeout(r, 400));
+    return sendJson(res, 401, { error: lockMs ? `Wrong PIN — locked for ${Math.round(lockMs / 1000)}s` : 'Wrong PIN' });
   }
 
-  if (p === '/api/browse' && req.method === 'GET') {
-    const rel = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
-    const abs = resolveInRoot(rel);
-    if (!abs) return sendJson(res, 400, { error: 'Invalid path' });
-    try {
-      const entries = await fsp.readdir(abs, { withFileTypes: true });
-      const dirs = [];
-      for (const e of entries) {
-        if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
-        let isDir = e.isDirectory();
-        if (e.isSymbolicLink()) { try { isDir = (await fsp.stat(path.join(abs, e.name))).isDirectory(); } catch { isDir = false; } }
-        if (isDir) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
-      }
-      dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-      const parent = rel ? rel.split('/').slice(0, -1).join('/') : null;
-      return sendJson(res, 200, { path: rel, parent, dirs });
-    } catch (e) {
-      return sendJson(res, 404, { error: `Cannot open folder (${e.code || e.message})` });
-    }
+  if (p === '/api/lock' && req.method === 'POST') {
+    const token = req.headers['x-reelbox-token'];
+    if (token) sessions.delete(token);
+    return sendJson(res, 200, { ok: true });
   }
 
   if (p === '/api/library' && req.method === 'GET') {
+    const scope = url.searchParams.get('scope') === 'private' ? 'private' : 'public';
+    if (scope === 'private' && !authed()) return denied();
     const since = url.searchParams.get('since');
-    const meta = { version: library.version, scanning: library.scanning, scannedAt: library.scannedAt, count: library.items.length, error: library.error };
-    if (since && Number(since) === library.version) return sendJson(res, 200, meta);
-    return sendJson(res, 200, { ...meta, items: library.items });
+    const items = scope === 'private'
+      ? (settings.privateIncludesPublic ? library.private.concat(library.public) : library.private)
+      : library.public;
+    const meta = { scope, version: library.version, scanning: library.scanning, scannedAt: library.scannedAt, count: items.length, error: library.error };
+    if (url.searchParams.has('meta') || (since && Number(since) === library.version)) return sendJson(res, 200, meta);
+    return sendJson(res, 200, { ...meta, items });
   }
 
-  if (p === '/api/rescan' && req.method === 'POST') { scan(); return sendJson(res, 202, { ok: true }); }
-
   if (p.startsWith('/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
-    const rel = decId(p.slice(7));
-    const abs = rel !== null ? resolveInRoot(rel) : null;
+    const d = decId(p.slice(7));
+    const abs = d ? resolveIn(d.rootKey, d.rel) : null;
     if (!abs) { res.writeHead(400); return res.end('Bad id'); }
+    if (d.rootKey === 'private' && !authed()) { res.writeHead(401); return res.end('PIN required'); }
     const ext = path.extname(abs).toLowerCase();
     const type = VIDEO_TYPES[ext] || IMAGE_TYPES[ext];
     if (!type) { res.writeHead(415); return res.end('Unsupported type'); }
-    return serveFile(req, res, abs, type, 'private, max-age=3600');
+    return serveFile(req, res, abs, type, d.rootKey === 'private' ? 'no-store' : 'private, max-age=3600');
+  }
+
+  // --- PIN-protected endpoints ---
+  if (p.startsWith('/api/')) {
+    if (!authed()) return denied();
+
+    if (p === '/api/settings' && req.method === 'GET') return sendJson(res, 200, settings);
+
+    if (p === '/api/settings' && req.method === 'PUT') {
+      let input;
+      try { input = JSON.parse(await readBody(req)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+      const before = sourceKey(settings);
+      settings = sanitizeSettings(input, settings);
+      try { await saveSettings(); } catch (e) { return sendJson(res, 500, { error: 'Could not save settings: ' + e.message }); }
+      if (before !== sourceKey(settings)) scan();
+      return sendJson(res, 200, settings);
+    }
+
+    if (p === '/api/browse' && req.method === 'GET') {
+      const rootKey = url.searchParams.get('root') === 'private' ? 'private' : 'public';
+      const rel = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
+      const abs = resolveIn(rootKey, rel);
+      if (!abs) return sendJson(res, 400, { error: 'Invalid path' });
+      try {
+        const entries = await fsp.readdir(abs, { withFileTypes: true });
+        const dirs = [];
+        for (const e of entries) {
+          if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
+          let isDir = e.isDirectory();
+          if (e.isSymbolicLink()) { try { isDir = (await fsp.stat(path.join(abs, e.name))).isDirectory(); } catch { isDir = false; } }
+          if (isDir) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
+        }
+        dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        const parent = rel ? rel.split('/').slice(0, -1).join('/') : null;
+        return sendJson(res, 200, { root: rootKey, path: rel, parent, dirs });
+      } catch (e) {
+        const msg = rel ? `Cannot open folder (${e.code || e.message})`
+          : `The ${rootKey} media root isn't mounted or readable (${e.code || e.message})`;
+        return sendJson(res, 404, { error: msg });
+      }
+    }
+
+    if (p === '/api/rescan' && req.method === 'POST') { scan(); return sendJson(res, 202, { ok: true }); }
+
+    return sendJson(res, 404, { error: 'Not found' });
   }
 
   if (req.method === 'GET' || req.method === 'HEAD') {
@@ -278,11 +388,14 @@ async function handle(req, res) {
 // ---------- start ----------
 (async () => {
   await loadSettings();
-  try { await fsp.access(MEDIA_ROOT); } catch { log(`WARNING: media root ${MEDIA_ROOT} is not accessible`); }
+  for (const [k, r] of Object.entries(ROOTS)) {
+    try { await fsp.access(r); } catch { log(`Note: ${k} media root ${r} is not mounted`); }
+  }
+  if (!PIN) log('WARNING: PIN is not set — settings and private folders are NOT protected. Set PIN in your .env file.');
   http.createServer((req, res) => {
     handle(req, res).catch((e) => { log('Request error:', e); if (!res.headersSent) res.writeHead(500); res.end(); });
   }).listen(PORT, () => {
-    log(`Reelbox listening on :${PORT} — media root ${MEDIA_ROOT}${AUTH_USER ? ' (basic auth on)' : ''}`);
+    log(`Reelbox listening on :${PORT} — public ${ROOTS.public}, private ${ROOTS.private}${PIN ? ' (PIN set)' : ''}`);
   });
   scan();
   if (RESCAN_MINUTES > 0) setInterval(scan, RESCAN_MINUTES * 60 * 1000);

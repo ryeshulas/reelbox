@@ -15,7 +15,7 @@ body.cover #video, body.cover #image { object-fit: cover; }
   font-size: 40px; }
 #centerIcon.show { opacity: 1; transition: none; }
 
-#info { position: fixed; left: 16px; bottom: 92px; right: 16px; display: flex; gap: 12px; align-items: baseline;
+#info { position: fixed; left: 16px; bottom: 110px; right: 16px; display: flex; gap: 12px; align-items: baseline;
   text-shadow: 0 1px 3px #000; pointer-events: none; transition: opacity .3s; }
 #infoName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #infoPos { opacity: .7; font-size: 13px; white-space: nowrap; }
@@ -24,11 +24,22 @@ body.noinfo #info { display: none; }
 #holdBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(255,170,0,.9);
   color: #111; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; }
 
-#progress { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.15); }
-#progressFill { height: 100%; width: 0; background: #fff; }
-#progressFill.countdown { background: #ffaa00; }
+#timeline { position: fixed; left: 0; right: 0; bottom: 0; height: 34px; display: flex; align-items: center; gap: 12px;
+  padding: 0 16px calc(env(safe-area-inset-bottom)) 16px; background: linear-gradient(transparent, rgba(0,0,0,.65));
+  font-size: 13px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; z-index: 2; }
+#tElapsed, #tTotal { min-width: 44px; opacity: .9; }
+#tTotal { text-align: right; }
+#tBar { position: relative; flex: 1; height: 18px; cursor: pointer; touch-action: none; }
+#tBar::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); }
+#tFill { position: absolute; left: 0; top: 7px; height: 4px; width: 0; border-radius: 2px; background: #fff; }
+#tKnob { position: absolute; top: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff;
+  left: 0; opacity: 0; transition: opacity .15s; }
+#tBar:hover #tKnob, #tBar.drag #tKnob { opacity: 1; }
+#timeline.countdown #tFill { background: #ffaa00; }
+#timeline.countdown #tTotal { color: #ffaa00; }
+#emptyMsg { position: absolute; opacity: .6; padding: 20px; text-align: center; }
 
-#controls { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+#controls { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
   background: rgba(20,20,20,.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   padding: 6px 10px; border-radius: 999px; transition: opacity .3s; }
 #controls button { background: none; border: 0; padding: 8px; border-radius: 999px; display: flex; align-items: center; gap: 4px; }
@@ -37,6 +48,7 @@ body.noinfo #info { display: none; }
 #controls .lbl { font-size: 13px; font-weight: 600; }
 #controls .sep { width: 1px; height: 24px; background: rgba(255,255,255,.2); margin: 0 4px; }
 #btnHold.off { color: #ffaa00; }
+#secretZone { display: block; width: 34px; height: 40px; margin-right: -6px; cursor: default; }
 #btnHold.off .lbl::after { content: " off"; }
 body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
 body.idle { cursor: none; }
@@ -72,30 +84,43 @@ body.idle { cursor: none; }
 .row input[type=number] { width: 90px; }
 .row input[type=checkbox] { width: 18px; height: 18px; accent-color: #fff; }
 
-#selectedFolders { list-style: none; margin: 0 0 12px; padding: 0; }
-#selectedFolders li { display: flex; align-items: center; gap: 8px; background: #222; border-radius: 6px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
-#selectedFolders li span { flex: 1; overflow-wrap: anywhere; }
-#selectedFolders li.empty { background: none; opacity: .6; padding-left: 0; }
-#selectedFolders button { background: none; border: 0; opacity: .6; padding: 2px 8px; }
-#selectedFolders button:hover { opacity: 1; }
+.picker .selected { list-style: none; margin: 0 0 12px; padding: 0; }
+.picker .selected li { display: flex; align-items: center; gap: 8px; background: #222; border-radius: 6px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
+.picker .selected li span { flex: 1; overflow-wrap: anywhere; }
+.picker .selected li.empty { background: none; opacity: .6; padding-left: 0; }
+.picker .selected button { background: none; border: 0; opacity: .6; padding: 2px 8px; }
+.picker .selected button:hover { opacity: 1; }
 
-#browser { border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
-#browserPath { padding: 8px 10px; background: #1f1f1f; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px; }
-#browserPath a { color: #9cf; text-decoration: none; cursor: pointer; }
-#browserList { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
-#browserList li { display: flex; align-items: center; border-top: 1px solid #222; }
-#browserList li .open { flex: 1; background: none; border: 0; text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
-#browserList li .open:hover { background: #222; }
-#browserList li .add { background: none; border: 0; color: #9cf; padding: 9px 12px; white-space: nowrap; }
-#browserList li .add:disabled { color: #6a6; cursor: default; }
-#browserList li.msg { padding: 9px 10px; opacity: .6; }
-#browserList li.here { background: #1b1b1b; }
-#browserList li.here .open { font-style: italic; opacity: .8; cursor: default; }
+.picker .browser { border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
+.picker .crumb { padding: 8px 10px; background: #1f1f1f; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px; }
+.picker .crumb a { color: #9cf; text-decoration: none; cursor: pointer; }
+.picker .list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.picker .list li { display: flex; align-items: center; border-top: 1px solid #222; }
+.picker .list li .open { flex: 1; background: none; border: 0; text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
+.picker .list li .open:hover { background: #222; }
+.picker .list li .add { background: none; border: 0; color: #9cf; padding: 9px 12px; white-space: nowrap; }
+.picker .list li .add:disabled { color: #6a6; cursor: default; }
+.picker .list li.msg { padding: 9px 10px; opacity: .6; }
+.picker .list li.here { background: #1b1b1b; }
+.picker .list li.here .open { font-style: italic; opacity: .8; cursor: default; }
 
 @media (max-width: 520px) {
-  #controls { gap: 0; padding: 4px 6px; bottom: 14px; }
+  #controls { gap: 0; padding: 4px 6px; }
   #controls button { padding: 7px; }
   #controls svg { width: 22px; height: 22px; }
   #controls .lbl { display: none; }
-  #info { bottom: 76px; }
+  #info { bottom: 92px; }
+  #controls { bottom: 40px; }
+  #secretZone { width: 28px; }
 }
+
+#pinModal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; }
+#pinModal[hidden] { display: none; }
+.pinCard { background: #181818; border: 1px solid #2c2c2c; border-radius: 14px; padding: 22px; width: min(320px, 90vw); text-align: center; }
+.pinCard h3 { margin: 0 0 14px; font-size: 18px; }
+#pinInput { width: 100%; font-size: 26px; letter-spacing: .4em; text-align: center; padding: 10px; border-radius: 8px;
+  border: 1px solid #333; background: #0d0d0d; color: #fff; }
+#pinErr { min-height: 20px; margin: 8px 0; color: #ff7b6b; font-size: 13px; }
+.pinBtns { display: flex; gap: 10px; justify-content: center; }
+.pinBtns .primary { padding: 8px 26px; font-size: 15px; }
+.panel .note { margin: -4px 0 10px; font-size: 13px; opacity: .55; }

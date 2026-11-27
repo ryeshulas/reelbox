@@ -14,11 +14,11 @@
     <img id="image" alt="">
     <img id="preload" alt="" hidden>
     <div id="centerIcon" aria-hidden="true"></div>
+    <div id="emptyMsg" hidden>Nothing to play yet — open Settings to choose folders.</div>
   </main>
 
   <div id="info"><span id="infoName"></span><span id="infoPos"></span></div>
   <div id="holdBadge" hidden>Auto-advance paused</div>
-  <div id="progress"><div id="progressFill"></div></div>
   <div id="toast" hidden></div>
 
   <nav id="controls" aria-label="Player controls">
@@ -30,16 +30,35 @@
     <button id="btnHold" title="Pause / resume auto-advance (A)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.8-4.3L14 10h6V4l-2.4 2.4A8 8 0 0 0 12 4z"/></svg><span class="lbl">Auto</span></button>
     <button id="btnMute" title="Mute / unmute (M)"><svg viewBox="0 0 24 24" id="icoMute"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
     <button id="btnFull" title="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
-    <button id="btnSettings" title="Settings (S)"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    <button id="btnSettings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    <span id="secretZone" role="presentation"></span>
   </nav>
+
+  <div id="timeline">
+    <span id="tElapsed">0:00</span>
+    <div id="tBar"><div id="tFill"></div><div id="tKnob"></div></div>
+    <span id="tTotal">0:00</span>
+  </div>
 
   <div id="startOverlay">
     <div class="startCard">
       <h1>Reelbox</h1>
-      <p id="startMsg">Loading library…</p>
+      <p id="startMsg">Loading…</p>
       <button id="btnStart" class="primary" disabled>▶ Start</button>
       <p class="hint">Space play/pause · R restart · ← → prev/next · A auto-advance · M mute · F fullscreen · Swipe up/down on touch</p>
     </div>
+  </div>
+
+  <div id="pinModal" hidden>
+    <form class="pinCard" id="pinForm" autocomplete="off">
+      <h3 id="pinTitle">Enter PIN</h3>
+      <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" aria-label="PIN">
+      <div id="pinErr"></div>
+      <div class="pinBtns">
+        <button type="button" id="pinCancel" class="ghost">Cancel</button>
+        <button type="submit" class="primary">OK</button>
+      </div>
+    </form>
   </div>
 
   <aside id="settings" hidden>
@@ -50,13 +69,23 @@
       </header>
 
       <section>
-        <h3>Folders to play from</h3>
-        <ul id="selectedFolders"></ul>
-        <div id="browser">
-          <div id="browserPath"></div>
-          <ul id="browserList"></ul>
-        </div>
+        <h3>Public folders</h3>
+        <p class="note">Played by default, no PIN needed.</p>
+        <div class="picker" data-root="public"></div>
+      </section>
+
+      <section>
+        <h3>Private folders</h3>
+        <p class="note">Only played after the PIN is entered.</p>
+        <div class="picker" data-root="private"></div>
+        <label class="row"><input type="checkbox" id="setPrivateIncludesPublic"> Private mode also plays public folders</label>
+      </section>
+
+      <section>
+        <h3>Scanning</h3>
         <label class="row"><input type="checkbox" id="setSubfolders"> Include subfolders</label>
+        <label class="row"><input type="checkbox" id="setVideos"> Play videos</label>
+        <label class="row"><input type="checkbox" id="setImages"> Show images</label>
       </section>
 
       <section>
@@ -69,8 +98,6 @@
 
       <section>
         <h3>Display</h3>
-        <label class="row"><input type="checkbox" id="setVideos"> Play videos</label>
-        <label class="row"><input type="checkbox" id="setImages"> Show images</label>
         <label class="row"><input type="checkbox" id="setInfo"> Show file name</label>
         <label class="row num">Fit
           <select id="setFit"><option value="contain">Whole picture (letterbox)</option><option value="cover">Fill screen (crop)</option></select></label>

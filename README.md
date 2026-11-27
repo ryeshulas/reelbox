@@ -3,7 +3,9 @@
 A self-hosted, TikTok-style shuffle player for your own videos and images. Point it at folders, open the web UI, and it plays everything in random order — full screen, with sound.
 
 - No dependencies: Node.js standard library only, small Alpine image
+- Public folders play for anyone; private folders and Settings are behind a PIN
 - Choose folders, timing and display options from the web UI (saved to `/config/settings.json`)
+- Timeline shows elapsed and total time for every video and image
 - Videos play with sound; images show for a set time; configurable pause after each video
 - Rescans automatically (default every 30 min), on save, or with the **Rescan** button
 - Skips NAS housekeeping folders (`@eaDir`, `#recycle`, `#snapshot`, etc.) and hidden files
@@ -13,32 +15,45 @@ A self-hosted, TikTok-style shuffle player for your own videos and images. Point
 GitHub Actions builds the image on every push to `main` and publishes it to
 `ghcr.io/ryeshulas/reelbox:latest` (amd64 + arm64), so there's nothing to build on the server.
 
-```bash
-# edit the volume paths and user: line in docker-compose.yml first
-sudo docker compose up -d
-```
+1. Put `docker-compose.yml` and `.env` in a folder (or a Dockhand stack). Copy `.env.example` to `.env` and set:
+   - `PIN`: unlocks private folders and the settings panel
+   - `PUBLIC_MEDIA_PATH` / `PRIVATE_MEDIA_PATH`: host folders for the two media roots (mounted read-only)
+   - `PORT` (default `8788`), `PUID`/`PGID` (a user that can read the media; run `id <username>` on the NAS)
+2. `sudo docker compose up -d`
+3. Open `http://<host>:8788`, click the ⚙ button, enter the PIN, and pick the folders to play under each root.
 
-To update: `sudo docker compose pull && sudo docker compose up -d` (or click Pull/Redeploy in Dockhand).
+To update: `sudo docker compose pull && sudo docker compose up -d` (or pull/redeploy in Dockhand).
 Tagging a release (`git tag v1.1.0 && git push --tags`) also publishes `:1.1.0` and `:1.1` tags if you'd rather pin a version.
 
-If the package is private, log in once with a GitHub personal access token that has `read:packages`:
+If the GHCR package is private, log in once with a GitHub token that has `read:packages`:
 `echo <token> | sudo docker login ghcr.io -u ryeshulas --password-stdin` (or add it as a registry in Dockhand).
 
 To build locally instead, replace the `image:` line with `build: .` and run `sudo docker compose up -d --build`.
 
-Then open `http://<host>:8080`, click **Choose folders**, add the folders you want, and press **Save** → **Start**.
+## Public and private media
 
-Every host folder you mount under `/media` shows up in the folder browser. Mount read-only (`:ro`). The container must be able to read the files, so set `user:` in the compose file to a UID:GID that has read access (on Synology/UGREEN, use your NAS user's IDs: run `id <username>` over SSH).
+- **Public** folders (under `PUBLIC_MEDIA_PATH`) play by default to anyone who opens the page.
+- **Private** folders (under `PRIVATE_MEDIA_PATH`) only play after the PIN is entered. The control bar has a blank,
+  unlabeled spot at its far right end. Click it to get the PIN prompt, and click it again to lock and go back to public.
+  You can choose whether private mode also mixes in the public folders.
+- The **Settings** panel also needs the PIN every time it's opened (unless you're already in private mode).
+- The unlock lives only in that browser tab's memory: reloading the page always returns to public and locked.
+  On the server it also expires after `SESSION_HOURS`.
+- Private files are never listed or served without a valid unlock. Five wrong PINs in a row lock out further
+  attempts, starting at 30 seconds and doubling each time.
+- If `PIN` is left empty, nothing is protected (the server logs a warning).
 
-### Environment variables
+### Environment variables (container)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `8080` | Listen port inside the container |
-| `MEDIA_ROOT` | `/media` | Root the folder browser is limited to |
+| `PIN` | unset | PIN for private folders and settings |
+| `PORT` | `8788` | Listen port inside the container |
+| `PUBLIC_ROOT` / `PRIVATE_ROOT` | `/media/public` / `/media/private` | Container paths of the two roots (the compose file mounts these) |
 | `CONFIG_DIR` | `/config` | Where settings are saved |
 | `RESCAN_INTERVAL_MINUTES` | `30` | Automatic rescan interval; `0` disables |
-| `AUTH_USER` / `AUTH_PASS` | unset | Optional HTTP basic auth (both must be set) |
+| `SESSION_HOURS` | `12` | Server-side lifetime of a PIN unlock |
+| `AUTH_USER` / `AUTH_PASS` | unset | Optional HTTP basic auth on the whole site |
 
 `/healthz` is always open (no auth) for health checks and reverse proxies.
 
@@ -52,7 +67,11 @@ Every host folder you mount under `/media` shows up in the folder browser. Mount
 | Pause auto-advance (stay on this item) | Auto | A | |
 | Mute / unmute | 🔊 | M | |
 | Fullscreen | ⛶ | F | Double-click |
-| Settings | ⚙ | S | |
+| Settings (PIN) | ⚙ | | |
+
+The **timeline** along the bottom always shows how far into the current item you are and how long it runs
+(the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange
+and counts down to the next item.
 
 Behaviour notes:
 - While **auto-advance is paused**, videos loop and image timers freeze. Turn it back on and it carries on from where it was.
