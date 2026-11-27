@@ -79,7 +79,8 @@ Behaviour notes:
 - On an image, play/pause is the same as auto-advance pause.
 - After a video ends, an orange bar counts down the wait. Pressing play during it replays the video.
 - **Previous** steps back through what you've already seen. When every item has played, it reshuffles and keeps going.
-- Browsers only allow sound after you interact with the page, which is why there's a **Start** button. Mute is remembered per device.
+- Playback of the public folders starts as soon as the page opens. Browsers usually block sound until you interact with the page, so it may start muted with a "Tap anywhere for sound" hint; the first tap or key press turns sound on (without pausing). Mute is remembered per device.
+- For an unattended display (kiosk), launch Chrome with `--autoplay-policy=no-user-gesture-required` to get sound with no tap.
 
 ## Supported formats
 

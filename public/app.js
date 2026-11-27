@@ -17,6 +17,7 @@
   let timer = null;        // { kind: 'image'|'after', total, remaining, started }
   let seq = 0;             // guards stale async callbacks
   let started = false;
+  let autoMuted = false;   // muted only because the browser blocked sound before any interaction
   let muted = false;
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
 
@@ -153,15 +154,18 @@
       image.hidden = true; image.removeAttribute('src');
       video.hidden = false;
       video.loop = hold;
-      video.muted = muted;
+      video.muted = muted || autoMuted;
       video.src = mediaUrl(cur);
       const p = video.play();
       if (p) p.catch((err) => {
         if (my !== seq) return;
         if (err.name === 'NotAllowedError') {
+          // Autoplay with sound needs a user interaction first: play muted until then
+          if (!autoMuted) toast('Tap anywhere for sound', 4000);
+          autoMuted = true;
           video.muted = true;
           video.play().catch(() => {});
-          toast('Browser blocked sound — press M or the speaker to unmute');
+          updateButtons();
         }
       });
     } else {
@@ -310,7 +314,7 @@
     if (cur && cur.t === 'v') playing = !video.paused && !(timer && timer.kind === 'after');
     else playing = !hold;
     $('icoPlay').innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
-    $('icoMute').innerHTML = `<path d="${muted ? MUTE_PATH : SOUND_PATH}"/>`;
+    $('icoMute').innerHTML = `<path d="${muted || autoMuted ? MUTE_PATH : SOUND_PATH}"/>`;
     $('btnHold').classList.toggle('off', hold);
     document.body.classList.toggle('paused', !playing);
   }
@@ -337,6 +341,22 @@
   }
   ['mousemove', 'pointerdown', 'keydown'].forEach((e) => document.addEventListener(e, wake, { passive: true }));
 
+  // First interaction after a muted autostart turns sound on
+  function unlockSound() {
+    if (!autoMuted) return false;
+    autoMuted = false;
+    if (!muted && cur && cur.t === 'v') { video.muted = false; video.play().catch(() => {}); }
+    $('toast').hidden = true;
+    updateButtons();
+    return true;
+  }
+  let tapConsumed = false;
+  document.addEventListener('pointerdown', (e) => {
+    tapConsumed = autoMuted && $('stage').contains(e.target);
+    unlockSound();
+  }, true);
+  document.addEventListener('keydown', unlockSound, true);
+
   // ---------- input ----------
   $('btnPrev').onclick = prev;
   $('btnNext').onclick = next;
@@ -357,6 +377,7 @@
   stage.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
   stage.addEventListener('pointerup', (e) => {
     if (!down || !started) return;
+    if (tapConsumed) { tapConsumed = false; down = null; return; }   // that tap just turned sound on
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     down = null;
     if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) { dy < 0 ? next() : prev(); }
@@ -374,7 +395,7 @@
   document.addEventListener('keydown', (e) => {
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
-    if (!started) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('btnStart').click(); } return; }
+    if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key) {
       case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
@@ -433,19 +454,8 @@
       : libScanning ? `Scanning… (${items.length} so far)`
       : `${vids} videos · ${imgs} images`;
     $('libStatus').textContent = txt;
-    if (!started) {
-      $('startMsg').textContent = items.length ? txt : (libScanning ? 'Scanning your folders…' : 'Ready');
-      $('btnStart').disabled = false;
-    }
   }
 
-  $('btnStart').onclick = () => {
-    started = true;
-    $('startOverlay').hidden = true;
-    queue = []; qi = -1;
-    if (items.length) show(0); else clearStage();   // runs inside the click, so sound is allowed
-    wake();
-  };
 
   // ---------- settings panel ----------
   let draft = null, draftSources = '';
@@ -588,8 +598,11 @@
     try { config = await api('api/config'); }
     catch (e) { $('startMsg').textContent = 'Cannot reach server: ' + e.message; return; }
     applyDisplay();
+    started = true;
+    $('startOverlay').hidden = true;
     updateButtons();
-    await switchLibrary();
+    await switchLibrary();   // starts playing the public folders right away
     poll();
+    wake();
   })();
 })();
