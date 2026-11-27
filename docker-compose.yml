@@ -14,6 +14,6 @@ services:
       - RESCAN_INTERVAL_MINUTES=${RESCAN_INTERVAL_MINUTES:-30}
       - SESSION_HOURS=${SESSION_HOURS:-12}
     volumes:
-      - ${CONFIG_PATH:-./config}:/config
+      - ${CONFIG_PATH}:/config
       - ${PUBLIC_MEDIA_PATH}:/media/public:ro
       - ${PRIVATE_MEDIA_PATH}:/media/private:ro

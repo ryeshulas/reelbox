@@ -18,6 +18,7 @@ GitHub Actions builds the image on every push to `main` and publishes it to
 1. Put `docker-compose.yml` and `.env` in a folder (or a Dockhand stack). Copy `.env.example` to `.env` and set:
    - `PIN`: unlocks private folders and the settings panel
    - `PUBLIC_MEDIA_PATH` / `PRIVATE_MEDIA_PATH`: host folders for the two media roots (mounted read-only)
+   - `CONFIG_PATH`: NAS folder for Reelbox's settings (must be writable by `PUID`/`PGID`)
    - `PORT` (default `8788`), `PUID`/`PGID` (a user that can read the media; run `id <username>` on the NAS)
 2. `sudo docker compose up -d`
 3. Open `http://<host>:8788`, click the ⚙ button, enter the PIN, and pick the folders to play under each root.
