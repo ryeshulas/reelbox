@@ -1,7 +1,6 @@
 services:
   reelbox:
-    build: .
-    image: reelbox:latest
+    image: ghcr.io/ryeshulas/reelbox:latest
     container_name: reelbox
     restart: unless-stopped
     ports:

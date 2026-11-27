@@ -10,10 +10,21 @@ A self-hosted, TikTok-style shuffle player for your own videos and images. Point
 
 ## Run it
 
+GitHub Actions builds the image on every push to `main` and publishes it to
+`ghcr.io/ryeshulas/reelbox:latest` (amd64 + arm64), so there's nothing to build on the server.
+
 ```bash
-# edit the volume paths in docker-compose.yml first
-sudo docker compose up -d --build
+# edit the volume paths and user: line in docker-compose.yml first
+sudo docker compose up -d
 ```
+
+To update: `sudo docker compose pull && sudo docker compose up -d` (or click Pull/Redeploy in Dockhand).
+Tagging a release (`git tag v1.1.0 && git push --tags`) also publishes `:1.1.0` and `:1.1` tags if you'd rather pin a version.
+
+If the package is private, log in once with a GitHub personal access token that has `read:packages`:
+`echo <token> | sudo docker login ghcr.io -u ryeshulas --password-stdin` (or add it as a registry in Dockhand).
+
+To build locally instead, replace the `image:` line with `build: .` and run `sudo docker compose up -d --build`.
 
 Then open `http://<host>:8080`, click **Choose folders**, add the folders you want, and press **Save** → **Start**.
 
