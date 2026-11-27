@@ -1,0 +1,23 @@
+services:
+  reelbox:
+    build: .
+    image: reelbox:latest
+    container_name: reelbox
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    # Run as the user/group that can read your media (e.g. your NAS user's UID:GID).
+    # Remove this line to run as the image's default "node" user (1000:1000).
+    user: "1000:1000"
+    environment:
+      - TZ=America/Los_Angeles
+      - RESCAN_INTERVAL_MINUTES=30   # 0 = only rescan on save / Rescan button
+      # Optional basic auth (leave unset if it sits behind your reverse proxy's auth)
+      # - AUTH_USER=ron
+      # - AUTH_PASS=change-me
+    volumes:
+      - ./config:/config
+      # Mount one or more host folders under /media (read-only). Each shows up
+      # in the Settings folder browser, where you pick what to play.
+      - /volume1/video:/media/video:ro
+      - /volume1/photo:/media/photo:ro

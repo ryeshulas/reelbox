@@ -1,0 +1,101 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; color: #eee; overflow: hidden;
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+
+#stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; touch-action: none; }
+#video, #image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+body.cover #video, body.cover #image { object-fit: cover; }
+#video[hidden], #image[hidden] { display: none; }
+#image { animation: fade .35s ease; }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+#centerIcon { position: absolute; width: 96px; height: 96px; border-radius: 50%; background: rgba(0,0,0,.45);
+  opacity: 0; transition: opacity .4s; pointer-events: none; display: flex; align-items: center; justify-content: center;
+  font-size: 40px; }
+#centerIcon.show { opacity: 1; transition: none; }
+
+#info { position: fixed; left: 16px; bottom: 92px; right: 16px; display: flex; gap: 12px; align-items: baseline;
+  text-shadow: 0 1px 3px #000; pointer-events: none; transition: opacity .3s; }
+#infoName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#infoPos { opacity: .7; font-size: 13px; white-space: nowrap; }
+body.noinfo #info { display: none; }
+
+#holdBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(255,170,0,.9);
+  color: #111; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; }
+
+#progress { position: fixed; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.15); }
+#progressFill { height: 100%; width: 0; background: #fff; }
+#progressFill.countdown { background: #ffaa00; }
+
+#controls { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+  background: rgba(20,20,20,.7); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  padding: 6px 10px; border-radius: 999px; transition: opacity .3s; }
+#controls button { background: none; border: 0; padding: 8px; border-radius: 999px; display: flex; align-items: center; gap: 4px; }
+#controls button:hover { background: rgba(255,255,255,.12); }
+#controls svg { width: 26px; height: 26px; fill: currentColor; }
+#controls .lbl { font-size: 13px; font-weight: 600; }
+#controls .sep { width: 1px; height: 24px; background: rgba(255,255,255,.2); margin: 0 4px; }
+#btnHold.off { color: #ffaa00; }
+#btnHold.off .lbl::after { content: " off"; }
+body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
+body.idle { cursor: none; }
+
+#toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); background: rgba(30,30,30,.92);
+  padding: 8px 16px; border-radius: 8px; font-size: 14px; max-width: 90vw; }
+
+#startOverlay { position: fixed; inset: 0; background: radial-gradient(circle at 50% 40%, #222, #000);
+  display: flex; align-items: center; justify-content: center; z-index: 10; }
+#startOverlay[hidden] { display: none; }
+.startCard { text-align: center; padding: 24px; max-width: 520px; }
+.startCard h1 { font-size: 42px; margin: 0 0 8px; letter-spacing: -1px; }
+.startCard .hint { opacity: .5; font-size: 13px; margin-top: 28px; }
+
+.primary { background: #fff; color: #000; border: 0; padding: 12px 28px; border-radius: 999px; font-weight: 700; font-size: 17px; }
+.primary:disabled { opacity: .4; cursor: default; }
+.ghost { background: none; border: 1px solid rgba(255,255,255,.25); padding: 8px 14px; border-radius: 8px; }
+
+#settings { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; justify-content: flex-end; }
+#settings[hidden] { display: none; }
+.panel { width: min(460px, 100%); height: 100%; background: #161616; overflow-y: auto; display: flex; flex-direction: column; }
+.panel header, .panel footer { display: flex; align-items: center; gap: 10px; padding: 16px 20px; position: sticky; background: #161616; z-index: 1; }
+.panel header { top: 0; border-bottom: 1px solid #2a2a2a; }
+.panel header h2 { margin: 0; flex: 1; font-size: 20px; }
+.panel footer { bottom: 0; margin-top: auto; border-top: 1px solid #2a2a2a; }
+.panel footer #libStatus { flex: 1; font-size: 13px; opacity: .7; }
+.panel footer .primary { padding: 8px 22px; font-size: 15px; }
+.panel section { padding: 14px 20px; border-bottom: 1px solid #222; }
+.panel h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; opacity: .6; }
+.row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.row.num { justify-content: space-between; }
+.row input[type=number], .row select { background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 6px 8px; }
+.row input[type=number] { width: 90px; }
+.row input[type=checkbox] { width: 18px; height: 18px; accent-color: #fff; }
+
+#selectedFolders { list-style: none; margin: 0 0 12px; padding: 0; }
+#selectedFolders li { display: flex; align-items: center; gap: 8px; background: #222; border-radius: 6px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
+#selectedFolders li span { flex: 1; overflow-wrap: anywhere; }
+#selectedFolders li.empty { background: none; opacity: .6; padding-left: 0; }
+#selectedFolders button { background: none; border: 0; opacity: .6; padding: 2px 8px; }
+#selectedFolders button:hover { opacity: 1; }
+
+#browser { border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
+#browserPath { padding: 8px 10px; background: #1f1f1f; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px; }
+#browserPath a { color: #9cf; text-decoration: none; cursor: pointer; }
+#browserList { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+#browserList li { display: flex; align-items: center; border-top: 1px solid #222; }
+#browserList li .open { flex: 1; background: none; border: 0; text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
+#browserList li .open:hover { background: #222; }
+#browserList li .add { background: none; border: 0; color: #9cf; padding: 9px 12px; white-space: nowrap; }
+#browserList li .add:disabled { color: #6a6; cursor: default; }
+#browserList li.msg { padding: 9px 10px; opacity: .6; }
+#browserList li.here { background: #1b1b1b; }
+#browserList li.here .open { font-style: italic; opacity: .8; cursor: default; }
+
+@media (max-width: 520px) {
+  #controls { gap: 0; padding: 4px 6px; bottom: 14px; }
+  #controls button { padding: 7px; }
+  #controls svg { width: 22px; height: 22px; }
+  #controls .lbl { display: none; }
+  #info { bottom: 76px; }
+}
