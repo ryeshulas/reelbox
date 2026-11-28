@@ -17,10 +17,14 @@ docker run --rm -v "$W/pub:/w" --entrypoint sh "$IMG" -c "
   ffmpeg -loglevel error -f lavfi -i color=red:size=64x64 -frames:v 1 /w/trip/a.jpg &&
   exiftool -q -overwrite_original -DateTimeOriginal='2019:07:04 10:00:00' /w/trip/a.jpg"
 
-docker run -d --name smoke -p 18788:8788 -e PIN=1234 -v "$W/pub:/media/public:ro" -v "$W/cfg:/config" "$IMG"
+# Live Photo pair, and background conversion switched on right away
+cp "$W/pub/trip/h.mp4" "$W/pub/trip/c.mov"
+echo '{"convertSchedule":"always"}' > "$W/cfg/settings.json"; chmod 666 "$W/cfg/settings.json"
+
+docker run -d --name smoke -p 18788:8788 -e PIN=1234 -e TZ=America/Los_Angeles -v "$W/pub:/media/public:ro" -v "$W/cfg:/config" "$IMG"
 trap 'docker logs smoke; docker rm -f smoke >/dev/null' EXIT
 for i in $(seq 1 30); do curl -sf localhost:18788/healthz >/dev/null && break; sleep 1; done
-sleep 4   # let the scan and the date pass finish
+sleep 15   # let the scan, the date pass and the background conversion finish
 
 python3 - <<'PY'
 import json, urllib.request, struct, io
@@ -41,5 +45,17 @@ for name in ('trip/h.mp4', 'trip/e.avi'):
 d = json.load(get('/api/probe?id=' + items['trip/h.mp4']['id']))
 assert d['duration'] and d['duration'] > 1.5, d
 print('probe ok', d)
+items = {i['n']: i for i in json.load(get('/api/library?scope=public'))['items']}
+assert items['trip/c.heic'].get('lv') and items['trip/c.mov'].get('lp'), 'Live Photo pair not detected'
+print('live photo pair ok')
+assert items['trip/h.mp4'].get('cv') and items['trip/e.avi'].get('cv'), f"background conversion missing: {items['trip/h.mp4']} {items['trip/e.avi']}"
+r = get('/media/' + items['trip/h.mp4']['id'] + '?cv=1')
+assert r.headers['Content-Type'] == 'video/mp4' and r.headers.get('Accept-Ranges') == 'bytes' and int(r.headers['Content-Length']) > 2000, dict(r.headers)
+data = r.read(); assert data[4:8] == b'ftyp' and b'moov' in data[:4096], 'converted file is not a faststart mp4'
+print('pre-converted copies ok')
+assert 'a' in items['trip/a.jpg'], 'first-seen date missing'
+for f in ('/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png'):
+    assert get(f).status == 200, f
+print('app install files ok')
 PY
 echo "SMOKE TEST PASSED"

@@ -6,6 +6,12 @@
   <meta name="theme-color" content="#000000">
   <title>Reelbox</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Reelbox">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -54,6 +60,7 @@
     <button id="mDetails" class="mItem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 4v2h2V8zm0 4v6h2v-6z"/></svg><span id="mDetailsLabel">Show details</span> <kbd>I</kbd></button>
     <div class="mItem mSpeed"><svg viewBox="0 0 24 24"><path d="M12 4a10 10 0 0 0-8.66 15h2.38A8 8 0 1 1 20 12a8 8 0 0 1-1.72 5H20.66A10 10 0 0 0 12 4zm4.2 4.4-5.6 4.2a1.6 1.6 0 1 0 2.2 2.2z"/></svg>Speed
       <span id="speedBtns"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="1.25">1¼×</button><button data-v="1.5">1½×</button><button data-v="2">2×</button></span></div>
+    <button id="mInstall" class="mItem"><svg viewBox="0 0 24 24"><path d="M17 1H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2zm0 18H7V5h10zm-5-2 4-4h-3V7h-2v6H8z"/></svg>Install as app</button>
     <button id="mCast" class="mItem"><svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10z"/></svg><span id="castLabel">Cast to TV</span></button>
   </div>
 
@@ -149,6 +156,10 @@
         <label class="row num">Date to sort by
           <select id="setDateSource"><option value="capture">Date taken (from the photo/video)</option><option value="file">File date</option></select></label>
         <label class="row"><input type="checkbox" id="setResume"> Resume where each device left off</label>
+        <label class="row num">Live Photos
+          <select id="setLive"><option value="motion">Play the motion clip</option><option value="still">Show the still photo only</option><option value="both">Show both separately</option></select></label>
+        <label class="row num">Skip burst shots taken within (seconds, 0 = show all)
+          <input type="number" id="setBurst" min="0" max="60" step="0.5"></label>
       </section>
 
       <section>
@@ -159,6 +170,14 @@
         <label class="row"><input type="checkbox" id="setKenBurns"> Slow pan &amp; zoom on photos</label>
         <label class="row num">Fit
           <select id="setFit"><option value="contain">Whole picture (letterbox)</option><option value="cover">Fill screen (crop)</option></select></label>
+      </section>
+
+      <section>
+        <h3>Video conversion</h3>
+        <p class="note">Videos your browser can't play (HEVC, AVI, WMV…) are converted in the background and kept, so they start instantly and seek freely.</p>
+        <label class="row num">Convert
+          <select id="setConvert"><option value="night">Overnight (1–6 am)</option><option value="always">Whenever idle</option><option value="off">Off (convert while playing)</option></select></label>
+        <p id="convertStatus" class="note"></p>
       </section>
 
       <section>

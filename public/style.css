@@ -245,3 +245,5 @@ body.detailsOn #info, body.detailsOn #clock { left: 286px; }
 #sleepScreen span { color: #222; font-size: 13px; }
 .row input[type=time] { background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 5px 6px; }
 #setVersion { font-size: 12px; opacity: .5; padding: 10px 20px 4px; }
+#convertStatus { white-space: pre-line; }
+#folderList li.recentRow .pick { color: #b6f0a0; }

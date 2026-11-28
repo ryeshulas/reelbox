@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#111"/><rect x="18" y="10" width="28" height="44" rx="5" fill="none" stroke="#fff" stroke-width="4"/><path d="M28 24v16l13-8z" fill="#ffaa00"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2a2e"/>
+      <stop offset="1" stop-color="#0c0c0e"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a3a40"/>
+      <stop offset="1" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="play" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffc24a"/>
+      <stop offset="1" stop-color="#ff8a00"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- shuffled cards behind -->
+  <rect x="150" y="104" width="196" height="300" rx="30" fill="#ffffff" opacity=".10" transform="rotate(-14 248 254)"/>
+  <rect x="166" y="104" width="196" height="300" rx="30" fill="#ffffff" opacity=".18" transform="rotate(9 264 254)"/>
+  <!-- front reel card -->
+  <rect x="158" y="96" width="196" height="320" rx="32" fill="url(#card)" stroke="#ffffff" stroke-width="14"/>
+  <!-- play triangle -->
+  <path d="M228 196 L228 316 L320 256 Z" fill="url(#play)" stroke="url(#play)" stroke-width="18" stroke-linejoin="round"/>
+  <!-- progress bar -->
+  <rect x="190" y="372" width="132" height="10" rx="5" fill="#ffffff" opacity=".25"/>
+  <rect x="190" y="372" width="74" height="10" rx="5" fill="#ffaa00"/>
+</svg>

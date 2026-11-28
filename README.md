@@ -37,13 +37,32 @@ In Safari it opens the AirPlay picker for videos. Items keep changing on the TV 
 playback overnight; tap the black screen to wake it for 15 minutes.
 
 **Immich.** Set `IMMICH_URL`, `IMMICH_API_KEY` and `IMMICH_PATH_MAP` in `.env` and the folder list gains *Immich
-favourites* and *Immich albums*. Reelbox plays the files from its own folders, so `IMMICH_PATH_MAP` says where
+favourites*, *Immich albums* and *Immich people* (people you've named in Immich). Reelbox plays the files from its own folders, so `IMMICH_PATH_MAP` says where
 Immich's files are: `<path as Immich sees it>=<public|private>/<folder in Reelbox>`. Settings → Immich shows how many
 paths matched and examples of any that didn't, which tells you what the left-hand side should be.
 
 **Hardware video conversion.** On an Intel NAS, uncomment the `devices` and `group_add` lines in the compose file and set
 `RENDER_GID` in `.env` (`stat -c %g /dev/dri/renderD128`). Reelbox then converts videos with Quick Sync, and falls
 back to software automatically if that fails. The startup log shows `vaapi yes` when it's active.
+
+**Install as an app.** ⋯ → Install as app (or your browser's *Install* / *Add to Home Screen*) puts Reelbox on a
+phone, tablet or desktop with its own icon, opening full-screen. Browsers only allow this over HTTPS.
+
+**Live Photos.** An iPhone Live Photo is a still plus a short clip with the same name (`IMG_1234.HEIC` + `IMG_1234.MOV`).
+By default Reelbox plays the clip in the still's place; Settings → Play order can show the still only, or both.
+
+**Burst shots.** Photos taken within 2 seconds of the previous photo in the same folder are skipped (uses the date
+taken; favourites are never skipped). Change or turn off in Settings → Play order.
+
+**Video conversion ahead of time.** Videos browsers can't decode are converted in the background and kept in
+`/config/cache/video` (capped by `CONVERT_CACHE_GB`, default 100). By default this runs overnight (1–6 am, container
+time zone); Settings → Video conversion can run it whenever idle or turn it off. Uses Quick Sync when available.
+Until a video is converted it still plays through live conversion.
+
+**New files and Recently added.** The server watches the media folders, so new files appear within about half a
+minute without waiting for the scheduled rescan. The folder list's **Recently added** plays files added in the last
+30 days, newest first. (If watching isn't possible, e.g. too many folders for the system's watch limit, the log says so
+and the periodic rescan still works. `WATCH=off` disables it.)
 
 **Versions.** The app version (from `package.json`) shows in the top-right corner and at the bottom of Settings; hover it to see the exact build.
 Each release is also published as `ghcr.io/ryeshulas/reelbox:<version>` (e.g. `:1.0.0`) if you want to pin one.
@@ -83,6 +102,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | `HEIC_CACHE_MB` | `2000` | Size cap for converted HEIC photos in `/config/cache/heic` |
 | `HW_ACCEL` | `auto` | `auto` uses Intel Quick Sync when `/dev/dri` is passed in; `none` turns it off |
 | `IMMICH_URL` / `IMMICH_API_KEY` / `IMMICH_PATH_MAP` | unset | Immich connection (see above) |
+| `CONVERT_CACHE_GB` | `100` | Size cap for pre-converted videos in `/config/cache/video` |
+| `WATCH` | `auto` | Watch media folders for new files; `off` relies on the periodic rescan |
 | `MAX_TRANSCODES` | `2` | Video conversions allowed at once (oldest is stopped first) |
 | `AUTH_USER` / `AUTH_PASS` | unset | Optional HTTP basic auth on the whole site |
 

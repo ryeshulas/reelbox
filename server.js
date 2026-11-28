@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const media = require('./media');
 const immich = require('./immich');
+const convert = require('./convert');
 
 const PORT = parseInt(process.env.PORT || '8788', 10);
 const ROOTS = {
@@ -42,6 +43,7 @@ const IMAGE_TYPES = {
 const TRANSCODE_EXT = new Set(['.avi', '.wmv', '.asf', '.flv', '.mpg', '.mpeg', '.ts', '.m2ts', '.mts', '.3gp', '.vob', '.divx']);
 const HEIC_EXT = new Set(['.heic', '.heif']);
 const STATIC_TYPES = {
+  '.webmanifest': 'application/manifest+json', '.json': 'application/json',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
 };
@@ -71,6 +73,9 @@ const DEFAULT_SETTINGS = {
   sleepEnabled: false,        // black screen + paused playback during sleepFrom..sleepTo
   sleepFrom: '23:00',
   sleepTo: '07:00',
+  convertSchedule: 'night',   // pre-convert unplayable videos: night (1-6 am) | always | off
+  liveMode: 'motion',         // Live Photos: motion (play the clip) | still (photo only) | both
+  burstSeconds: 2,            // skip photos taken within this many seconds of the previous one (0 = off)
   showInfo: true,             // show file name overlay
 };
 
@@ -161,6 +166,9 @@ function sanitizeSettings(input, base) {
   const s = { ...base };
   if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
   if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
+  if (['night', 'always', 'off'].includes(input.convertSchedule)) s.convertSchedule = input.convertSchedule;
+  if (['motion', 'still', 'both'].includes(input.liveMode)) s.liveMode = input.liveMode;
+  if ('burstSeconds' in input) s.burstSeconds = clampNum(input.burstSeconds, 0, 60, base.burstSeconds);
   if ('privateIdleMinutes' in input) s.privateIdleMinutes = clampNum(input.privateIdleMinutes, 0, 1440, base.privateIdleMinutes);
   for (const k of ['sleepFrom', 'sleepTo']) if (typeof input[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(input[k])) s[k] = input[k];
   if (input.dateSource === 'capture' || input.dateSource === 'file') s.dateSource = input.dateSource;
@@ -196,6 +204,7 @@ const playerConfig = () => ({
   dateSource: settings.dateSource, resume: settings.resume, transition: settings.transition, kenBurns: settings.kenBurns,
   version: VERSION, build: BUILD,
   privateIdleMinutes: settings.privateIdleMinutes, showClock: settings.showClock,
+  liveMode: settings.liveMode, burstSeconds: settings.burstSeconds,
   sleepEnabled: settings.sleepEnabled, sleepFrom: settings.sleepFrom, sleepTo: settings.sleepTo,
   tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg, hw: media.tools.vaapi, immich: immich.configured },
 });
@@ -238,6 +247,45 @@ async function metaPass(list) {
   finally { metaRunning = false; }
 }
 
+// ---------- first-seen dates ("Recently added") ----------
+const SEEN_FILE = path.join(CACHE_DIR, 'seen.json');
+let seen = new Map(), seenLoaded = false, seenDirty = false;
+let fileInfo = new Map();
+async function loadSeen() {
+  try { seen = new Map(Object.entries(JSON.parse(await fsp.readFile(SEEN_FILE, 'utf8')))); seenLoaded = true; } catch {}
+}
+async function saveSeen() {
+  const obj = {};
+  for (const [k, v] of seen) if (fileInfo.has(k)) obj[k] = v;
+  await fsp.mkdir(CACHE_DIR, { recursive: true });
+  await fsp.writeFile(SEEN_FILE + '.tmp', JSON.stringify(obj));
+  await fsp.rename(SEEN_FILE + '.tmp', SEEN_FILE);
+  seenDirty = false;
+}
+
+// ---------- watch folders for changes ----------
+let watchTimer = null, lastScanStart = 0;
+function scheduleScan() {
+  clearTimeout(watchTimer);
+  const wait = Math.max(8000, 30000 - (Date.now() - lastScanStart));   // settle, and at most one scan per 30 s
+  watchTimer = setTimeout(() => scan(), wait);
+}
+function startWatchers() {
+  if (String(process.env.WATCH || 'auto').toLowerCase() === 'off') return;
+  for (const [k, root] of Object.entries(ROOTS)) {
+    try {
+      fs.watch(root, { recursive: true }, (ev, name) => {
+        const n = String(name || '');
+        if (!n || n.split('/').some((x) => x.startsWith('.') || SKIP_DIRS.has(x))) return;
+        scheduleScan();
+      }).on('error', (e) => log(`Stopped watching ${k} folders (${e.code || e.message}); relying on periodic rescans`));
+      log(`Watching ${k} folders for changes`);
+    } catch (e) {
+      if (e.code !== 'ENOENT') log(`Can't watch ${k} folders (${e.code || e.message}); new files appear at the next rescan`);
+    }
+  }
+}
+
 // ---------- favourites / hidden files ----------
 const MARKS_FILE = path.join(CONFIG_DIR, 'marks.json');
 let marks = { fav: new Set(), hidden: new Set() };
@@ -256,11 +304,13 @@ async function saveMarks() {
 // ---------- scanning ----------
 let scanQueued = false;
 async function scan() {
+  lastScanStart = Date.now();
   if (library.scanning) { scanQueued = true; return; }
   library.scanning = true; library.error = null;
   const started = Date.now();
   const { includeVideos, includeImages } = settings;
   const needMeta = [];
+  const info = new Map();   // id -> { abs, size, m, x } (server-side only)
 
   async function scanRoot(rootKey, excluded) {
     const skip = new Set(excluded);
@@ -298,11 +348,26 @@ async function scan() {
         const id = encId(prefix, f.rel);
         const it = { id, t: f.t, n: f.rel, s: prefix, d: slash < 0 ? '' : f.rel.slice(0, slash), m };
         if (TRANSCODE_EXT.has(path.extname(f.rel).toLowerCase())) it.x = 1;
+        info.set(id, { id, abs: f.full, size, m, x: it.x ? 1 : 0, t: f.t });
+        if (!seen.has(id)) { seen.set(id, seenLoaded ? Date.now() : m || Date.now()); seenDirty = true; }
+        it.a = seen.get(id);
+        if (f.t === 'v' && convert.readyPath(info.get(id))) it.cv = 1;
         const cached = metaCache.get(id);
         if (cached && cached[0] === size && cached[1] === m) { if (cached[2]) it.c = cached[2]; }
         else needMeta.push({ id, abs: f.full, size, m });
         found.set(f.rel, it);
       }));
+      // Live Photos: a still and a short clip with the same name in the same folder (IMG_1234.HEIC + IMG_1234.MOV)
+      const byBase = new Map();
+      for (const f of files) {
+        const it = found.get(f.rel); if (!it) continue;
+        const ext = path.extname(f.rel), base = f.rel.slice(0, f.rel.length - ext.length).toLowerCase();
+        const e = byBase.get(base) || {};
+        if (it.t === 'i' && /^\.(heic|heif|jpe?g)$/i.test(ext)) e.img = it;
+        else if (it.t === 'v' && /^\.(mov|mp4)$/i.test(ext)) e.vid = it;
+        byBase.set(base, e);
+      }
+      for (const e of byBase.values()) if (e.img && e.vid) { e.img.lv = e.vid.id; e.vid.lp = e.img.id; }
       for (const d of subdirs) await walk(d, depth + 1);
     }
     try { await fsp.access(root); await walk(root, 0); } catch { /* root not mounted */ }
@@ -315,7 +380,11 @@ async function scan() {
     library.version += 1;
     library.scannedAt = new Date().toISOString();
     log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    fileInfo = info;
+    if (!seenLoaded || seenDirty) saveSeen().catch(() => {});
+    seenLoaded = true;
     if (needMeta.length && media.tools.exiftool) metaPass(needMeta);
+    convert.loop().catch(() => {});
   } catch (e) {
     library.error = e.message; log('Scan failed:', e);
   } finally {
@@ -430,6 +499,7 @@ async function handle(req, res) {
       configured: true, error: c.error,
       favourites: keep(c.favourites || []),
       albums: (c.albums || []).map((a) => ({ id: a.id, name: a.name, ids: keep(a.ids) })).filter((a) => a.ids.length),
+      people: (c.people || []).map((a) => ({ id: a.id, name: a.name, ids: keep(a.ids) })).filter((a) => a.ids.length),
     });
   }
 
@@ -455,6 +525,12 @@ async function handle(req, res) {
     const ext = path.extname(abs).toLowerCase();
     const type = VIDEO_TYPES[ext] || IMAGE_TYPES[ext];
     if (!type) { res.writeHead(415); return res.end('Unsupported type'); }
+    if (url.searchParams.has('cv')) {   // pre-converted copy, if it's ready
+      const f = fileInfo.get(p.slice(7));
+      const ready = f && convert.readyPath(f);
+      if (ready) return serveFile(req, res, ready, 'video/mp4', d.rootKey === 'private' ? 'no-store' : 'private, max-age=3600');
+      return media.transcode(req, res, abs, 0);
+    }
     if (url.searchParams.has('tc')) {   // stream a browser-friendly copy of a video
       if (!VIDEO_TYPES[ext]) { res.writeHead(415); return res.end(); }
       return media.transcode(req, res, abs, Math.max(0, parseFloat(url.searchParams.get('ss')) || 0));
@@ -507,6 +583,7 @@ async function handle(req, res) {
       settings = sanitizeSettings(input, settings);
       try { await saveSettings(); } catch (e) { return sendJson(res, 500, { error: 'Could not save settings: ' + e.message }); }
       if (before !== sourceKey(settings)) scan();
+      convert.loop().catch(() => {});
       return sendJson(res, 200, settings);
     }
 
@@ -539,10 +616,12 @@ async function handle(req, res) {
       const c = await immich.collections(encId, url.searchParams.has('refresh'));
       return sendJson(res, 200, {
         configured: true, url: immich.url, error: c.error, maps: immich.maps,
-        favourites: (c.favourites || []).length, albums: (c.albums || []).length,
+        favourites: (c.favourites || []).length, albums: (c.albums || []).length, people: (c.people || []).length,
         total: c.total, matched: c.matched, unmatched: c.unmatched, loadedAt: c.loadedAt,
       });
     }
+
+    if (p === '/api/convert/status' && req.method === 'GET') return sendJson(res, 200, convert.status());
 
     if (p === '/api/hidden' && req.method === 'GET') {   // hidden files, for Settings
       const list = [...marks.hidden].map((id) => { const d = decId(id); return d ? { id, root: d.rootKey, n: d.rel } : null; })
@@ -570,6 +649,15 @@ async function handle(req, res) {
   await loadSettings();
   await loadMeta();
   await loadMarks();
+  await loadSeen();
+  await convert.init(CONFIG_DIR, {
+    schedule: () => settings.convertSchedule,
+    videos: () => [...fileInfo.values()].filter((f) => f.t === 'v' && !marks.hidden.has(f.id)),
+    onReady: (id) => {
+      for (const it of library.public.concat(library.private)) if (it.id === id) it.cv = 1;
+      library.version += 1;
+    },
+  }).catch((e) => log('Video conversion cache unavailable:', e.message));
   try { media.initCache(CONFIG_DIR); } catch (e) { log('Cannot create cache folder:', e.message); }
   log('Tools:', Object.entries(media.tools).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', '));
   for (const [k, r] of Object.entries(ROOTS)) {
@@ -583,6 +671,7 @@ async function handle(req, res) {
   });
   scan();
   if (RESCAN_MINUTES > 0) setInterval(scan, RESCAN_MINUTES * 60 * 1000);
+  startWatchers();
 })();
 
 process.on('SIGTERM', () => process.exit(0));

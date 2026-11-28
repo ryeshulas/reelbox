@@ -3,6 +3,17 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.3.0 — 2026-11-27
+
+- Install as an app: home-screen icon, opens full-screen (⋯ → Install as app; needs HTTPS)
+- Immich people: named people from Immich appear in the folder list
+- Live Photos: the still and its clip are paired; play the motion clip (default), the still only, or both
+- Skip burst shots: photos taken within 2 s of the previous one in the same folder are skipped (Settings; 0 turns it off)
+- Videos browsers can't play are converted in the background (overnight by default) and kept, so they start
+  instantly and seek freely; status in Settings → Video conversion
+- New files appear within seconds (the server watches the folders), plus a "Recently added" entry in the folder list
+- Docker image now includes time-zone data, so the container's TZ is honoured
+
 ## 1.2.1 — 2026-11-27
 
 - Version number moved to the top-right corner (it could end up under the timeline on some desktop screens); also shown at the bottom of Settings

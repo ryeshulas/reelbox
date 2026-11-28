@@ -9,7 +9,7 @@
 
 const URL_ = String(process.env.IMMICH_URL || '').replace(/\/+$/, '');
 const KEY = String(process.env.IMMICH_API_KEY || '');
-const REFRESH_MS = 5 * 60 * 1000;
+const REFRESH_MS = 15 * 60 * 1000;
 
 function log(...a) { console.log(new Date().toISOString(), ...a); }
 
@@ -24,7 +24,7 @@ const maps = String(process.env.IMMICH_PATH_MAP || '').split(';').map((x) => x.t
 }).filter(Boolean).sort((a, b) => b.from.length - a.from.length);
 
 const configured = !!(URL_ && KEY);
-let state = { loadedAt: 0, loading: null, error: null, favourites: [], albums: [], total: 0, matched: 0, unmatched: [] };
+let state = { loadedAt: 0, loading: null, error: null, favourites: [], albums: [], people: [], total: 0, matched: 0, unmatched: [] };
 
 async function call(method, p, body) {
   const r = await fetch(URL_ + p, {
@@ -78,7 +78,17 @@ async function load(encId) {
     albums.push({ id: al.id, name: al.albumName || 'Album', ids: toIds(assets) });
   }
   albums.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  return { favourites, albums, ...stats };
+  // people Immich has recognised and you have named
+  const people = [];
+  try {
+    const r = await call('GET', '/api/people?withHidden=false&size=1000');
+    const list = Array.isArray(r) ? r : (r.people || []);
+    for (const pe of list.filter((x) => x.name && !x.isHidden)) {
+      people.push({ id: pe.id, name: pe.name, ids: toIds(await searchAll({ personIds: [pe.id] })) });
+    }
+    people.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  } catch (e) { log('Immich people unavailable:', e.message); }
+  return { favourites, albums, people, ...stats };
 }
 
 // Returns the cached collections, refreshing in the background when stale
@@ -88,7 +98,7 @@ async function collections(encId, force) {
   if (stale && !state.loading) {
     state.loading = load(encId).then((r) => {
       state = { ...state, ...r, loadedAt: Date.now(), error: null };
-      log(`Immich: ${r.favourites.length} favourites, ${r.albums.length} albums (${r.matched}/${r.total} paths matched)`);
+      log(`Immich: ${r.favourites.length} favourites, ${r.albums.length} albums, ${r.people.length} people (${r.matched}/${r.total} paths matched)`);
     }).catch((e) => {
       state.error = e.message; state.loadedAt = Date.now();
       log('Immich error:', e.message);

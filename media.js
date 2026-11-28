@@ -199,6 +199,38 @@ function transcode(req, res, abs, ss) {
   run(tools.vaapi);
 }
 
+// ---------- converting to a file (background pre-conversion) ----------
+// Writes a seekable H.264/AAC MP4 (moov at the front). Low CPU priority; hardware first when available.
+function videoCodec(abs) {
+  return new Promise((resolve) => {
+    if (!tools.ffprobe) return resolve(null);
+    const p = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', abs]);
+    let out = '';
+    p.stdout.on('data', (c) => { out += c; });
+    p.on('error', () => resolve(null));
+    p.on('close', () => resolve(out.trim().split('\n')[0] || ''));
+  });
+}
+function convertFile(abs, out) {
+  const run = (hw) => new Promise((resolve, reject) => {
+    const args = ffmpegArgs(abs, 0, hw);
+    // file output instead of a live stream: normal MP4 with the index at the front so it seeks instantly
+    const i = args.indexOf('-movflags');
+    args.splice(i, args.length - i, '-movflags', '+faststart', '-f', 'mp4', '-y', out);
+    const p = spawn('nice', ['-n', '15', 'ffmpeg', ...args]);
+    let err = '';
+    p.stderr.on('data', (c) => { if (err.length < 4000) err += c; });
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim().split('\n').pop() || `ffmpeg exit ${code}`))));
+  });
+  if (!tools.vaapi) return run(false);
+  return run(true).catch(async (e) => {
+    log('Hardware conversion failed, using software:', path.basename(abs), e.message);
+    await fsp.unlink(out).catch(() => {});
+    return run(false);
+  });
+}
+
 // ---------- details (for the info panel) ----------
 function readDetails(abs) {
   return new Promise((resolve) => {
@@ -214,4 +246,4 @@ function readDetails(abs) {
   });
 }
 
-module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode, readDetails };
+module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode, readDetails, videoCodec, convertFile };
