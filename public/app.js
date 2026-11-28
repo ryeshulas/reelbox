@@ -1137,11 +1137,24 @@
     } catch (e) { toast('Rescan failed: ' + e.message); }
   };
 
+  // Keep the version label centred just below the toolbar (its size changes with the screen)
+  function placeVersion() {
+    const r = $('controls').getBoundingClientRect(), v = $('version');
+    v.style.top = Math.round(r.bottom + 2) + 'px';
+    v.style.left = Math.round(r.left + r.width / 2 - v.offsetWidth / 2) + 'px';
+  }
+  window.addEventListener('resize', placeVersion);
+
   // ---------- boot ----------
   (async () => {
     try { config = await api('api/config'); }
     catch (e) { $('startMsg').textContent = 'Cannot reach server: ' + e.message; return; }
     applyDisplay();
+    if (config.version) {
+      $('version').textContent = 'v' + config.version;
+      $('version').title = `Reelbox ${config.version}` + (config.build ? ` · build ${config.build}` : '');
+    }
+    placeVersion();
     started = true;
     $('startOverlay').hidden = true;
     updateButtons();

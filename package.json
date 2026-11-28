@@ -3,6 +3,8 @@
   "version": "1.0.0",
   "description": "Shuffle-play your own videos and images in a TikTok-style web player",
   "main": "server.js",
-  "scripts": { "start": "node server.js" },
+  "scripts": {
+    "start": "node server.js"
+  },
   "license": "MIT"
 }

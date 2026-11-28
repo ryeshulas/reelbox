@@ -17,6 +17,8 @@ const ROOTS = {
 const CONFIG_DIR = path.resolve(process.env.CONFIG_DIR || '/config');
 const SETTINGS_FILE = path.join(CONFIG_DIR, 'settings.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const VERSION = (() => { try { return require('./package.json').version; } catch { return '0.0.0'; } })();
+const BUILD = String(process.env.BUILD_SHA || '').slice(0, 7);
 const PIN = String(process.env.PIN || '').trim();
 const SESSION_HOURS = parseFloat(process.env.SESSION_HOURS || '12');
 const AUTH_USER = process.env.AUTH_USER || '';
@@ -184,6 +186,7 @@ const playerConfig = () => ({
   videoDelay: settings.videoDelay, imageDuration: settings.imageDuration,
   fit: settings.fit, showInfo: settings.showInfo, folderOrder: settings.folderOrder, pinRequired: !!PIN,
   dateSource: settings.dateSource, resume: settings.resume, transition: settings.transition, kenBurns: settings.kenBurns,
+  version: VERSION, build: BUILD,
   tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg },
 });
 
@@ -528,7 +531,7 @@ async function handle(req, res) {
   http.createServer((req, res) => {
     handle(req, res).catch((e) => { log('Request error:', e); if (!res.headersSent) res.writeHead(500); res.end(); });
   }).listen(PORT, () => {
-    log(`Reelbox listening on :${PORT} — public ${ROOTS.public}, private ${ROOTS.private}${PIN ? ' (PIN set)' : ''}`);
+    log(`Reelbox v${VERSION}${BUILD ? ` (${BUILD})` : ''} listening on :${PORT} — public ${ROOTS.public}, private ${ROOTS.private}${PIN ? ' (PIN set)' : ''}`);
   });
   scan();
   if (RESCAN_MINUTES > 0) setInterval(scan, RESCAN_MINUTES * 60 * 1000);

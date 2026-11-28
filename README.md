@@ -23,6 +23,10 @@ GitHub Actions builds the image on every push to `main` and publishes it to
 2. `sudo docker compose up -d`
 3. Open `http://<host>:8788`. Everything under the public root plays right away. To leave folders out, click ⚙, enter the PIN, and mark them **Hide**.
 
+**Versions.** The app version (from `package.json`) shows under the toolbar; hover it to see the exact build.
+Each release is also published as `ghcr.io/ryeshulas/reelbox:<version>` (e.g. `:1.0.0`) if you want to pin one.
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
 To update: `sudo docker compose up -d` (the compose file sets `pull_policy: always`, so this fetches the newest image), or redeploy in Dockhand.
 Tagging a release (`git tag v1.1.0 && git push --tags`) also publishes `:1.1.0` and `:1.1` tags if you'd rather pin a version.
 

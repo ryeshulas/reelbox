@@ -1,6 +1,8 @@
 FROM node:22-alpine
 # ffmpeg: convert videos browsers can't play · exiftool: read "date taken" · vips + libheif: show HEIC photos
 RUN apk add --no-cache ffmpeg exiftool vips-tools vips-heif libheif libde265
+ARG BUILD_SHA=
+ENV BUILD_SHA=$BUILD_SHA
 ENV NODE_ENV=production PORT=8788 PUBLIC_ROOT=/media/public PRIVATE_ROOT=/media/private CONFIG_DIR=/config
 WORKDIR /app
 COPY package.json server.js media.js ./

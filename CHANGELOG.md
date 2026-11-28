@@ -1,0 +1,22 @@
+# Changelog
+
+The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
+as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
+
+## 1.0.0 — 2026-11-27
+
+First tracked version. Includes everything built so far:
+
+- Full-screen player for videos and images, folder by folder in date order, or fully random
+- Public and private media roots; private media and Settings behind a PIN from `.env`
+- Hide folders in Settings; everything else under each root plays
+- Folder list (collapsed tree) to pick where to start; next-random-folder button
+- Timeline with seeking; − / + adjust image time and post-video pause in 0.5 s steps
+- Tap / swipe / mouse-wheel / keyboard navigation; always-visible toolbar on the right
+- Zoom (pinch, Ctrl+wheel, double-tap) and rotate; download the current file; save a paused video frame
+- Sort by date taken (photo and video metadata), with file-date fallback
+- HEIC photos converted to JPEG; videos the browser can't play converted on the fly
+- Favourites (with a Favourites entry in the folder list) and hide-a-single-file with Undo
+- Resume where each device left off (public mode)
+- Fade transitions and optional Ken Burns pan-and-zoom on photos
+- Starts playing on page load; hidden spot at the bottom of the toolbar switches to private mode
