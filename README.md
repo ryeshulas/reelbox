@@ -34,8 +34,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 ## Public and private media
 
 - Everything under the **public** root (`PUBLIC_MEDIA_PATH`) plays by default to anyone who opens the page, except folders you mark **Hide** in Settings (a hidden folder's subfolders are hidden too).
-- Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The control bar has a blank,
-  unlabeled spot at its far right end. Click it to get the PIN prompt, and click it again to lock and go back to public.
+- Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The toolbar (a column down the left side) has a blank,
+  unlabeled spot at the bottom of the column. Click it to get the PIN prompt, and click it again to lock and go back to public.
   You can choose whether private mode also mixes in the public folders.
 - The **Settings** panel also needs the PIN every time it's opened (unless you're already in private mode).
 - The unlock lives only in that browser tab's memory: reloading the page always returns to public and locked.

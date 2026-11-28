@@ -15,7 +15,7 @@ body.cover #video, body.cover #image { object-fit: cover; }
   font-size: 40px; }
 #centerIcon.show { opacity: 1; transition: none; }
 
-#info { position: fixed; left: 16px; bottom: 110px; right: 16px; display: flex; gap: 12px; align-items: baseline;
+#info { position: fixed; left: 70px; bottom: 44px; right: 16px; display: flex; gap: 12px; align-items: baseline;
   text-shadow: 0 1px 3px #000; pointer-events: none; transition: opacity .3s; }
 #infoName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #infoPos { opacity: .7; font-size: 13px; white-space: nowrap; }
@@ -39,15 +39,7 @@ body.noinfo #info { display: none; }
 #timeline.countdown #tTotal { color: #ffaa00; }
 #emptyMsg { position: absolute; opacity: .6; padding: 20px; text-align: center; }
 
-#controls { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; align-items: center; width: max-content; max-width: calc(100vw - 12px);
-  background: transparent; padding: 6px 10px; border-radius: 999px; transition: opacity .3s; }
-#controls button { background: none; border: 0; padding: 8px; border-radius: 999px; display: flex; align-items: center; gap: 4px; }
-#controls button:hover { background: rgba(255,255,255,.15); }
-#controls svg { width: 26px; height: 26px; fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)) drop-shadow(0 0 6px rgba(0,0,0,.5)); }
-#controls .lbl { font-size: 13px; font-weight: 600; text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.5); }
-#controls .sep { width: 1px; height: 24px; background: rgba(255,255,255,.35); box-shadow: 0 0 3px rgba(0,0,0,.8); margin: 0 4px; }
 #btnHold.off { color: #ffaa00; }
-#secretZone { display: block; width: 34px; height: 40px; margin-right: -6px; cursor: default; }
 #btnHold.off .lbl::after { content: " off"; }
 body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
 body.idle { cursor: none; }
@@ -103,15 +95,6 @@ body.idle { cursor: none; }
 .picker .list li.here { background: #1b1b1b; }
 .picker .list li.here .open { font-style: italic; opacity: .8; cursor: default; }
 
-@media (max-width: 520px) {
-  #controls { gap: 0; padding: 4px 6px; }
-  #controls button { padding: 7px; }
-  #controls svg { width: 22px; height: 22px; }
-  #controls .lbl { display: none; }
-  #info { bottom: 92px; }
-  #controls { bottom: 40px; }
-  #secretZone { width: 28px; }
-}
 
 #pinModal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; }
 #pinModal[hidden] { display: none; }
@@ -124,20 +107,41 @@ body.idle { cursor: none; }
 .pinBtns .primary { padding: 8px 26px; font-size: 15px; }
 .panel .note { margin: -4px 0 10px; font-size: 13px; opacity: .55; }
 
+.picker .list li.hidden .open { opacity: .45; text-decoration: line-through; }
+
+/* ---------- toolbar: vertical column on the left ---------- */
+#controls { position: fixed; left: 10px; top: calc(50% - 17px); transform: translateY(-50%); z-index: 3;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; transition: opacity .3s; }
+#controls button { background: none; border: 0; padding: 8px; border-radius: 999px; display: flex; align-items: center; justify-content: center; }
+#controls button:hover { background: rgba(255,255,255,.15); }
 #controls button:disabled { opacity: .35; cursor: default; background: none; }
-#timeAdj { display: flex; align-items: center; }
-#timeAdj button { padding: 8px 6px; }
+#controls svg { width: 26px; height: 26px; fill: currentColor; filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)) drop-shadow(0 0 6px rgba(0,0,0,.5)); }
+#controls .lbl { display: none; }
+#controls .sep { width: 24px; height: 1px; background: rgba(255,255,255,.35); box-shadow: 0 0 3px rgba(0,0,0,.8); margin: 3px 0; }
+#btnHold.off { color: #ffaa00; }
+#timeAdj { display: flex; flex-direction: column; align-items: center; }
+#timeAdj button { padding: 5px 8px; }
 #timeAdj svg { width: 20px; height: 20px; }
 #timeVal { min-width: 38px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.5); }
+  text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.5); line-height: 1.2; }
 #timeVal.changed { color: #ffaa00; }
-.picker .list li.hidden .open { opacity: .45; text-decoration: line-through; }
-@media (max-width: 520px) {
-  #controls .sep { display: none; }
-  #timeAdj button { padding: 7px 3px; }
-  #timeVal { min-width: 32px; font-size: 13px; }
-  #controls #btnFull { display: none; }
+#secretZone { display: block; width: 42px; height: 36px; cursor: default; }
+body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
+
+/* phones / small windows: smaller buttons */
+@media (max-width: 520px), (max-height: 720px) {
+  #controls { left: 4px; gap: 0; }
   #controls button { padding: 6px; }
-  #controls svg { width: 21px; height: 21px; }
-  #info { bottom: 136px; }
+  #controls svg { width: 22px; height: 22px; }
+  #timeAdj button { padding: 4px 6px; }
+  #timeVal { font-size: 13px; }
+  #controls .sep { margin: 2px 0; }
+  #secretZone { width: 34px; height: 30px; }
+  #info { left: 54px; }
+}
+/* too short for one column (e.g. phone held sideways): wrap into two columns */
+@media (max-height: 560px) {
+  #controls { display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, auto); column-gap: 4px; justify-items: center; align-items: center; }
+  #controls .sep { display: none; }
+  #info { left: 100px; }
 }
