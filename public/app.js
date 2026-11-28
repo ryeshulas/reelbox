@@ -1324,7 +1324,7 @@
 
   // ---------- settings panel ----------
   let draft = null, draftSources = '';
-  const sourcesOf = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
+  const sourcesOf = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
   async function openSettings() {
     if (!authToken) {
       const t = await askPin('Enter PIN for settings');
@@ -1364,7 +1364,10 @@
     $('setBurst').value = s.burstSeconds;
     loadConvertStatus();
     $('setPrivateIncludesPublic').checked = s.privateIncludesPublic;
+    draft.hideNames = draft.hideNames || []; draft.hideExceptions = draft.hideExceptions || [];
+    pickers.length = 0;
     document.querySelectorAll('.picker').forEach((el) => initPicker(el));
+    renderNameRules();
     $('settings').hidden = false;
   }
   async function closeSettings() {
@@ -1374,29 +1377,72 @@
   $('btnCloseSettings').onclick = closeSettings;
   $('settings').addEventListener('pointerdown', (e) => { if (e.target.id === 'settings') closeSettings(); });
 
-  // Folder picker (one per root): choose folders to HIDE; everything else under the root plays
+  // Folder pickers (one per root): choose folders to HIDE; everything else under the root plays.
+  // The browser always lists every folder (hidden ones marked) so anything can be found and shown again.
+  const pickers = [];
+  const IMMICH_SYSTEM = ['thumbs', 'encoded-video', 'backups', 'profile'];
+  const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+  function refreshPickers() { pickers.forEach((pk) => pk.refresh()); renderNameRules(); }
+
   function initPicker(el) {
     const root = el.dataset.root;
     const key = root === 'private' ? 'privateExcluded' : 'publicExcluded';
-    el.innerHTML = '<ul class="selected"></ul><div class="browser"><div class="crumb"></div><ul class="list"></ul></div>';
+    el.innerHTML = '<button class="hsum" type="button"></button><div class="hlist" hidden><input class="hfilter" type="search" placeholder="Filter hidden folders…" hidden><ul class="selected"></ul></div>'
+      + '<div class="browser"><div class="crumb"></div><ul class="list"></ul></div>';
+    const sum = el.querySelector('.hsum'), box = el.querySelector('.hlist'), filter = el.querySelector('.hfilter');
     const selUl = el.querySelector('.selected'), crumb = el.querySelector('.crumb'), list = el.querySelector('.list');
-    let here = '';
-    const hiddenBy = (p) => draft[key].find((x) => p === x || p.startsWith(x + '/'));
+    let here = '', open = false;
+
+    const names = () => new Set((draft.hideNames || []).map((n) => n.toLowerCase()));
+    const excepted = (p) => (draft.hideExceptions || []).includes(`${root}:${p}`);
+    // what hides this folder, if anything: exact | parent | name | except (name rule overridden) | null
+    function status(p) {
+      const ex = draft[key];
+      if (ex.includes(p)) return 'exact';
+      if (ex.some((x) => p.startsWith(x + '/'))) return 'parent';
+      const n = names();
+      const parts = p.split('/');
+      for (let i = 1; i < parts.length; i++) {   // an ancestor hidden by a name rule hides this one too
+        const anc = parts.slice(0, i).join('/');
+        if (n.has(parts[i - 1].toLowerCase()) && !excepted(anc)) return 'parent';
+      }
+      if (n.has(baseName(p).toLowerCase())) return excepted(p) ? 'except' : 'name';
+      return null;
+    }
 
     function renderSelected() {
+      const ex = draft[key];
+      sum.classList.toggle('none', !ex.length);
+      sum.textContent = ex.length ? `🚫 ${ex.length} hidden folder${ex.length === 1 ? '' : 's'} ${open ? '▾' : '▸'}` : 'No individually hidden folders.';
+      box.hidden = !open || !ex.length;
+      filter.hidden = ex.length <= 5;
       selUl.innerHTML = '';
-      if (!draft[key].length) {
-        const li = document.createElement('li'); li.className = 'empty';
-        li.textContent = 'No hidden folders — everything under this root plays.'; selUl.appendChild(li); return;
-      }
-      draft[key].slice().sort().forEach((f) => {
-        const li = document.createElement('li');
-        const s = document.createElement('span'); s.textContent = '🚫 /' + f;
-        const b = document.createElement('button'); b.textContent = 'Show'; b.title = 'Stop hiding this folder';
-        b.onclick = () => { draft[key] = draft[key].filter((x) => x !== f); renderSelected(); browse(here); };
-        li.append(s, b); selUl.appendChild(li);
+      if (!open || !ex.length) return;
+      const q = filter.value.trim().toLowerCase();
+      // group by parent folder: one row per parent, a chip per hidden child
+      const groups = new Map();
+      ex.filter((f) => !q || f.toLowerCase().includes(q)).sort().forEach((f) => {
+        const par = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
+        (groups.get(par) || groups.set(par, []).get(par)).push(f);
       });
+      if (!groups.size) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No matches.'; selUl.appendChild(li); return; }
+      for (const [par, kids] of groups) {
+        const li = document.createElement('li'); li.className = 'grp';
+        const pl = document.createElement('a'); pl.className = 'gpar'; pl.textContent = par ? par.split('/').join(' › ') : (root === 'private' ? 'Private root' : 'Public root');
+        pl.title = 'Open this folder below'; pl.onclick = () => browse(par);
+        const chips = document.createElement('span'); chips.className = 'chips';
+        kids.forEach((f) => {
+          const c = document.createElement('span'); c.className = 'chip'; c.textContent = baseName(f);
+          const x = document.createElement('button'); x.textContent = '✕'; x.title = `Show ${f} again`;
+          x.onclick = () => { draft[key] = draft[key].filter((y) => y !== f); refreshPickers(); };
+          c.appendChild(x); chips.appendChild(c);
+        });
+        li.append(pl, chips); selUl.appendChild(li);
+      }
     }
+    sum.onclick = () => { if (draft[key].length) { open = !open; renderSelected(); } };
+    filter.addEventListener('input', renderSelected);
+
     async function browse(p) {
       here = p;
       list.innerHTML = '<li class="msg">Loading…</li>';
@@ -1422,27 +1468,72 @@
       }
       data.dirs.forEach((d) => {
         const li = document.createElement('li');
-        const by = hiddenBy(d.path);
-        if (by) li.className = 'hidden';
+        const st = status(d.path);
+        if (st && st !== 'except') li.className = 'hidden';
         const o = document.createElement('button'); o.className = 'open'; o.textContent = '📁 ' + d.name;
-        o.onclick = () => browse(d.path);
+        o.title = 'Open to see its subfolders'; o.onclick = () => browse(d.path);
         const a = document.createElement('button'); a.className = 'add';
-        if (by === d.path) {
+        const tag = `${root}:${d.path}`;
+        if (st === 'exact') {
           a.textContent = '🚫 Hidden'; a.title = 'Click to show again';
-          a.onclick = () => { draft[key] = draft[key].filter((x) => x !== d.path); renderSelected(); browse(here); };
-        } else if (by) {
+          a.onclick = () => { draft[key] = draft[key].filter((x) => x !== d.path); refreshPickers(); };
+        } else if (st === 'parent') {
           a.textContent = 'Hidden (parent)'; a.disabled = true;
+        } else if (st === 'name') {
+          a.textContent = '🚫 By name · show here'; a.title = `Hidden by the “${d.name}” name rule. Click to show just this folder.`;
+          a.onclick = () => { draft.hideExceptions = (draft.hideExceptions || []).concat(tag); refreshPickers(); };
+        } else if (st === 'except') {
+          a.textContent = 'Shown (exception) · hide'; a.title = `Shown even though “${d.name}” is hidden by name. Click to hide it again.`;
+          a.onclick = () => { draft.hideExceptions = (draft.hideExceptions || []).filter((x) => x !== tag); refreshPickers(); };
         } else {
           a.textContent = 'Hide'; a.title = 'Don\'t play this folder or its subfolders';
-          a.onclick = () => { draft[key] = draft[key].filter((x) => !x.startsWith(d.path + '/')).concat(d.path); renderSelected(); browse(here); };
+          a.onclick = () => { draft[key] = draft[key].filter((x) => !x.startsWith(d.path + '/')).concat(d.path); refreshPickers(); };
         }
         li.append(o, a); list.appendChild(li);
       });
       if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders'; list.appendChild(li); }
     }
+    pickers.push({ refresh: () => { renderSelected(); browse(here); } });
     renderSelected();
     browse('');
   }
+
+  // Name rules: hide every folder with a given name, in both roots
+  function renderNameRules() {
+    const box = $('nameRules'); box.innerHTML = '';
+    const list = draft.hideNames || [];
+    if (!list.length) { const e = document.createElement('span'); e.className = 'note'; e.textContent = 'None yet.'; box.appendChild(e); }
+    list.slice().sort((a, b) => a.localeCompare(b)).forEach((n) => {
+      const c = document.createElement('span'); c.className = 'chip'; c.textContent = n;
+      const x = document.createElement('button'); x.textContent = '✕'; x.title = `Stop hiding folders named ${n}`;
+      x.onclick = () => {
+        draft.hideNames = list.filter((y) => y !== n);
+        draft.hideExceptions = (draft.hideExceptions || []).filter((t) => baseName(t.slice(t.indexOf(':') + 1)).toLowerCase() !== n.toLowerCase());
+        refreshPickers();
+      };
+      c.appendChild(x); box.appendChild(c);
+    });
+    $('btnImmichPreset').hidden = IMMICH_SYSTEM.every((n) => list.map((y) => y.toLowerCase()).includes(n));
+  }
+  function addNameRules(newNames) {
+    const have = new Set((draft.hideNames || []).map((n) => n.toLowerCase()));
+    const add = newNames.map((n) => n.trim()).filter((n) => n && !/[\\/]/.test(n) && !have.has(n.toLowerCase()));
+    if (!add.length) return;
+    draft.hideNames = (draft.hideNames || []).concat(add);
+    // individual entries the new rules now cover are no longer needed
+    const lower = new Set(add.map((n) => n.toLowerCase()));
+    let removed = 0;
+    for (const k of ['publicExcluded', 'privateExcluded']) {
+      const before = draft[k].length;
+      draft[k] = draft[k].filter((f) => !lower.has(baseName(f).toLowerCase()));
+      removed += before - draft[k].length;
+    }
+    refreshPickers();
+    if (removed) toast(`Replaced ${removed} individual entr${removed === 1 ? 'y' : 'ies'} with the name rule`, 2500);
+  }
+  $('btnAddName').onclick = () => { addNameRules([$('nameInput').value]); $('nameInput').value = ''; };
+  $('nameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('btnAddName').click(); } });
+  $('btnImmichPreset').onclick = () => addNameRules(IMMICH_SYSTEM);
 
   $('btnSave').onclick = async () => {
     const body = {

@@ -3,6 +3,15 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.5.0 — 2026-11-28
+
+- Hidden folders list starts collapsed ("🚫 N hidden folders ▸"), groups entries under their parent folder, and has a
+  filter box when it gets long
+- Hide by name: hide every folder with a given name in both roots, with a one-click "Hide Immich's system folders";
+  adding a rule replaces the individual entries it covers
+- "Show here" makes an exception to a name rule for one folder; the folder browser still lists every folder and its
+  status, including inside hidden folders
+
 ## 1.4.0 — 2026-11-27
 
 - Keep the screen on (Settings → Screen): always while Reelbox is open, for a set number of minutes after the last

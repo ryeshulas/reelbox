@@ -57,6 +57,8 @@ const PREFIX_ROOT = { pub: 'public', prv: 'private' };
 const DEFAULT_SETTINGS = {
   publicExcluded: [],         // folders under PUBLIC_ROOT not to play (everything else plays)
   privateExcluded: [],        // folders under PRIVATE_ROOT not to play
+  hideNames: [],              // folder names hidden wherever they appear, in both roots (e.g. thumbs)
+  hideExceptions: [],         // 'public:path' / 'private:path' folders shown despite a name rule
   privateIncludesPublic: false,
   includeVideos: true,
   includeImages: true,
@@ -167,6 +169,15 @@ function cleanFolders(list, rootKey) {
 function sanitizeSettings(input, base) {
   const s = { ...base };
   if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
+  if (Array.isArray(input.hideNames)) {
+    s.hideNames = [...new Set(input.hideNames.map((n) => String(n).trim()).filter((n) => n && !/[\\/]/.test(n) && n.length <= 100))].slice(0, 200);
+  }
+  if (Array.isArray(input.hideExceptions)) {
+    s.hideExceptions = [...new Set(input.hideExceptions.map(String).filter((x) => {
+      const i = x.indexOf(':'); const root = x.slice(0, i);
+      return (root === 'public' || root === 'private') && resolveIn(root, x.slice(i + 1)) !== null;
+    }))].slice(0, 500);
+  }
   if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
   if (['always', 'minutes', 'off'].includes(input.wakeMode)) s.wakeMode = input.wakeMode;
   if ('wakeMinutes' in input) s.wakeMinutes = clampNum(input.wakeMinutes, 1, 1440, base.wakeMinutes);
@@ -186,7 +197,7 @@ function sanitizeSettings(input, base) {
   if (input.folderOrder === 'oldest' || input.folderOrder === 'newest') s.folderOrder = input.folderOrder;
   return s;
 }
-const sourceKey = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.includeVideos, s.includeImages]);
+const sourceKey = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.includeVideos, s.includeImages]);
 
 async function loadSettings() {
   try {
@@ -318,6 +329,9 @@ async function scan() {
 
   async function scanRoot(rootKey, excluded) {
     const skip = new Set(excluded);
+    const names = new Set((settings.hideNames || []).map((n) => n.toLowerCase()));
+    const except = new Set((settings.hideExceptions || []).filter((x) => x.startsWith(rootKey + ':')).map((x) => x.slice(rootKey.length + 1)));
+    const hiddenDir = (name, rel) => skip.has(rel) || (names.has(name.toLowerCase()) && !except.has(rel));
     const root = ROOTS[rootKey], prefix = SCOPES[rootKey];
     const found = new Map();
     async function walk(dir, depth) {
@@ -333,7 +347,7 @@ async function scan() {
           try { const st = await fsp.stat(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
         }
         if (isDir) {
-          if (!SKIP_DIRS.has(ent.name) && depth < 40 && !skip.has(toRel(root, full))) subdirs.push(full);
+          if (!SKIP_DIRS.has(ent.name) && depth < 40 && !hiddenDir(ent.name, toRel(root, full))) subdirs.push(full);
         } else if (isFile) {
           const ext = path.extname(ent.name).toLowerCase();
           const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;

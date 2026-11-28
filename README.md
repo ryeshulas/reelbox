@@ -83,7 +83,7 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 
 ## Public and private media
 
-- Everything under the **public** root (`PUBLIC_MEDIA_PATH`) plays by default to anyone who opens the page, except folders you mark **Hide** in Settings (a hidden folder's subfolders are hidden too).
+- Everything under the **public** root (`PUBLIC_MEDIA_PATH`) plays by default to anyone who opens the page, except folders you mark **Hide** in Settings (a hidden folder's subfolders are hidden too). Settings → **Hide by name** hides every folder with a given name (e.g. `thumbs`) in both roots, with a one-click option for Immich's system folders; *show here* in the folder browser makes an exception for one folder. The folder browser always lists every folder with its status, so you can find and show anything again.
 - Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The toolbar (a column down the right side) has a blank,
   unlabeled spot at the bottom of the column. Click it to get the PIN prompt, and click it again to lock and go back to public.
   You can choose whether private mode also mixes in the public folders.

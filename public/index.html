@@ -134,6 +134,14 @@
       </section>
 
       <section>
+        <h3>Hide by name</h3>
+        <p class="note">Hides every folder with one of these names, wherever it is, in both roots. Use “show here” in the browser above to make an exception for one folder.</p>
+        <div id="nameRules" class="chips"></div>
+        <div class="row nameAdd"><input id="nameInput" type="text" placeholder="Folder name, e.g. thumbs" autocomplete="off"><button id="btnAddName" class="ghost" type="button">Add</button></div>
+        <button id="btnImmichPreset" class="ghost" type="button">Hide Immich's system folders (thumbs, encoded-video, backups, profile)</button>
+      </section>
+
+      <section>
         <h3>Scanning</h3>
         <label class="row"><input type="checkbox" id="setVideos"> Play videos</label>
         <label class="row"><input type="checkbox" id="setImages"> Show images</label>
