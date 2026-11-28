@@ -4,7 +4,7 @@ A self-hosted, TikTok-style shuffle player for your own videos and images. Point
 
 - No dependencies: Node.js standard library only, small Alpine image
 - Public folders play for anyone; private folders and Settings are behind a PIN
-- Choose folders, timing and display options from the web UI (saved to `/config/settings.json`)
+- Plays everything under each root except folders you hide; timing and display options set from the web UI (saved to `/config/settings.json`)
 - Timeline shows elapsed and total time for every video and image
 - Videos play with sound; images show for a set time; configurable pause after each video
 - Rescans automatically (default every 30 min), on save, or with the **Rescan** button
