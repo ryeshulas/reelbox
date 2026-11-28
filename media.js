@@ -20,6 +20,17 @@ const tools = {
   ffprobe: has('ffprobe'),
 };
 
+// ---------- hardware video encoding (Intel Quick Sync via VAAPI) ----------
+// HW_ACCEL=auto (default) uses VAAPI when a render device is passed into the container; =none disables it.
+const HW_MODE = String(process.env.HW_ACCEL || 'auto').toLowerCase();
+const VAAPI_DEVICE = process.env.VAAPI_DEVICE || '/dev/dri/renderD128';
+function vaapiUsable() {
+  if (HW_MODE === 'none' || HW_MODE === 'off' || !tools.ffmpeg) return false;
+  try { fs.accessSync(VAAPI_DEVICE, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; }
+}
+tools.vaapi = vaapiUsable();
+let vaapiFailures = 0;   // after repeated failures, stop trying hardware for this run
+
 // ---------- capture dates ----------
 const MIN_DATE = 315532800;   // 1980-01-01: anything earlier is a camera default, not a real date
 
@@ -130,31 +141,77 @@ const MAX_TRANSCODES = parseInt(process.env.MAX_TRANSCODES || '2', 10);
 const active = new Set();
 
 // Stream a browser-friendly fragmented MP4 (H.264/AAC) of `abs`, starting at `ss` seconds.
+// Tries Intel hardware encoding first when available, and quietly falls back to software.
+function ffmpegArgs(abs, ss, hw) {
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
+  if (hw) args.push('-hwaccel', 'vaapi', '-hwaccel_device', VAAPI_DEVICE, '-hwaccel_output_format', 'vaapi');
+  if (ss > 0) args.push('-ss', String(ss));
+  args.push('-i', abs, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn');
+  if (hw) {
+    args.push('-vf', 'scale_vaapi=w=1920:h=1080:force_original_aspect_ratio=decrease:format=nv12',
+      '-c:v', 'h264_vaapi', '-qp', '24');
+  } else {
+    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-profile:v', 'high',
+      '-vf', "scale='min(1920,iw)':-2,format=yuv420p");
+  }
+  args.push('-c:a', 'aac', '-b:a', '160k', '-ac', '2',
+    '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
+  return args;
+}
+
 function transcode(req, res, abs, ss) {
   if (!tools.ffmpeg) { res.writeHead(501); return res.end('Transcoding not available'); }
   // newest request wins: stop the oldest jobs when over the limit (usually videos skipped past)
   while (active.size >= MAX_TRANSCODES) { const old = active.values().next().value; old.kill('SIGKILL'); active.delete(old); }
-  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin'];
-  if (ss > 0) args.push('-ss', String(ss));
-  args.push('-i', abs, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-profile:v', 'high',
-    '-vf', "scale='min(1920,iw)':-2,format=yuv420p",
-    '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
-    '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1');
-  const p = spawn('ffmpeg', args);
-  active.add(p);
-  let err = '';
-  p.stderr.on('data', (c) => { if (err.length < 2000) err += c; });
-  res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
-  p.stdout.pipe(res);
-  const stop = () => { if (active.has(p)) { p.kill('SIGKILL'); active.delete(p); } };
-  req.on('close', stop);
-  res.on('close', stop);
-  p.on('close', (code) => {
-    active.delete(p);
-    if (code && code !== 255 && err && !res.destroyed) log('Transcode error:', path.basename(abs), err.trim().split('\n').pop());
-    res.end();
+  let closed = false;
+  const onClose = () => { closed = true; };
+  req.on('close', onClose);
+
+  const run = (hw) => {
+    const p = spawn('ffmpeg', ffmpegArgs(abs, ss, hw));
+    active.add(p);
+    let err = '', started = false;
+    p.stderr.on('data', (c) => { if (err.length < 2000) err += c; });
+    p.stdout.on('data', (chunk) => {
+      if (!started) {
+        started = true;
+        res.writeHead(200, { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
+      }
+      if (!res.write(chunk)) { p.stdout.pause(); res.once('drain', () => p.stdout.resume()); }
+    });
+    const stop = () => { if (active.has(p)) { p.kill('SIGKILL'); active.delete(p); } };
+    req.on('close', stop);
+    res.on('close', stop);
+    p.on('close', (code) => {
+      active.delete(p);
+      if (!started && hw && !closed) {   // hardware path failed before producing anything: retry in software
+        vaapiFailures += 1;
+        if (vaapiFailures >= 3) { tools.vaapi = false; log('Hardware video encoding disabled after repeated failures'); }
+        log('Hardware encode failed, using software:', path.basename(abs), err.trim().split('\n').pop());
+        return run(false);
+      }
+      if (hw && started) vaapiFailures = 0;
+      if (!started && !res.headersSent) { res.writeHead(500); }
+      if (code && code !== 255 && err && !closed) log('Transcode error:', path.basename(abs), err.trim().split('\n').pop());
+      res.end();
+    });
+  };
+  run(tools.vaapi);
+}
+
+// ---------- details (for the info panel) ----------
+function readDetails(abs) {
+  return new Promise((resolve) => {
+    if (!tools.exiftool) return resolve({});
+    const p = spawn('exiftool', ['-j', '-n', '-fast', '-charset', 'filename=utf8',
+      '-DateTimeOriginal', '-CreateDate', '-Make', '-Model', '-LensModel', '-ExposureTime', '-FNumber', '-ISO',
+      '-FocalLength', '-ImageWidth', '-ImageHeight', '-Rotation', '-GPSLatitude', '-GPSLongitude', '-Duration',
+      '-VideoFrameRate', '-CompressorID', '-VideoCodec', abs]);
+    let out = '';
+    p.stdout.on('data', (c) => { out += c; });
+    p.on('error', () => resolve({}));
+    p.on('close', () => { try { resolve(JSON.parse(out)[0] || {}); } catch { resolve({}); } });
   });
 }
 
-module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode };
+module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode, readDetails };

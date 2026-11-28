@@ -127,7 +127,7 @@ body.idle { cursor: none; }
 #secretZone { display: block; width: 42px; height: 36px; cursor: default; }
 
 /* phones / small windows: smaller buttons */
-@media (max-width: 520px), (max-height: 720px) {
+@media (max-width: 520px), (max-height: 860px) {
   #controls { right: 4px; gap: 0; }
   #controls button { padding: 6px; }
   #controls svg { width: 22px; height: 22px; }
@@ -188,3 +188,40 @@ body.kbpause #image.kb { animation-play-state: paused; }
 
 #version { position: fixed; z-index: 3; font-size: 11px; color: rgba(255,255,255,.55); text-align: center;
   font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0,0,0,.9); pointer-events: auto; white-space: nowrap; }
+
+/* More menu */
+#moreMenu { position: fixed; z-index: 15; background: rgba(24,24,24,.96); border: 1px solid #333; border-radius: 12px; padding: 6px; min-width: 250px; }
+#moreMenu[hidden] { display: none; }
+#moreMenu .mItem { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; border-radius: 8px; padding: 9px 10px; text-align: left; font-size: 14px; }
+#moreMenu button.mItem:hover { background: #2a2a2a; }
+#moreMenu svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+#moreMenu kbd { margin-left: auto; font: 11px system-ui; opacity: .5; border: 1px solid #555; border-radius: 4px; padding: 0 5px; }
+.mSpeed { flex-wrap: wrap; }
+#speedBtns { display: flex; gap: 3px; margin-left: auto; }
+#speedBtns button { background: #222; border: 1px solid #333; border-radius: 6px; padding: 3px 7px; font-size: 12px; }
+#speedBtns button.on { background: #fff; color: #000; border-color: #fff; }
+
+/* Details panel */
+#detailsPanel { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 20; display: flex; justify-content: flex-end; }
+#detailsPanel[hidden] { display: none; }
+#detailsBody { padding: 16px 20px 24px; }
+#detailsBody dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; font-size: 14px; }
+#detailsBody dt { opacity: .55; }
+#detailsBody dd { margin: 0; overflow-wrap: anywhere; }
+#detailsBody .map { width: 100%; height: 240px; border: 0; border-radius: 8px; margin-top: 16px; background: #222; }
+#detailsBody .mapLink { display: inline-block; margin-top: 6px; font-size: 13px; color: #9cf; }
+
+/* Folder panel extra rows */
+#folderList li.searchRow .pick { color: #9cf; font-weight: 600; }
+#folderList li.immichRow .pick { color: #a9c7ff; }
+#immichStatus { white-space: pre-line; }
+
+/* Clock and sleep */
+#clock { position: fixed; top: 14px; left: 16px; z-index: 2; color: rgba(255,255,255,.75); text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; }
+#clock[hidden] { display: none; }
+#clockTime { font-size: 28px; font-weight: 300; line-height: 1.1; font-variant-numeric: tabular-nums; }
+#clockDate { font-size: 13px; opacity: .8; }
+#sleepScreen { position: fixed; inset: 0; z-index: 40; background: #000; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 30px; cursor: pointer; }
+#sleepScreen[hidden] { display: none; }
+#sleepScreen span { color: #222; font-size: 13px; }
+.row input[type=time] { background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 5px 6px; }

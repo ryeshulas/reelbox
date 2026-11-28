@@ -3,6 +3,18 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.1.0 — 2026-11-27
+
+- Private mode locks itself after a set number of idle minutes (Settings, default 10)
+- Hardware video conversion with Intel Quick Sync when the GPU is passed into the container; falls back to software
+- Details panel (ⓘ / I): date taken, camera, exposure, size, length, and a map when the photo has a location
+- Search (/): the folder panel search now also finds files, with "Play N matching files"
+- Playback speed for videos (½× to 2×, or [ and ])
+- Cast to TV: Chromecast from Chrome when Reelbox is opened over HTTPS; AirPlay from Safari for videos
+- Immich albums and favourites in the folder list (IMMICH_URL, IMMICH_API_KEY, IMMICH_PATH_MAP)
+- Optional clock in the corner, and a nightly screen-off schedule (tap to wake for 15 minutes)
+- New ⋯ More button on the toolbar for details, speed and casting
+
 ## 1.0.1 — 2026-11-27
 
 - File name and folder path are always shown (no longer fade out), in a smaller font

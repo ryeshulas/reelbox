@@ -30,6 +30,7 @@
     <button id="btnHide" title="Never show this file again (X)"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 0 1 6.32 12.9L7.1 5.68A7.96 7.96 0 0 1 12 4zM4 12c0-1.85.63-3.55 1.68-4.9L16.9 18.32A8 8 0 0 1 4 12z"/></svg></button>
     <button id="btnRotate" title="Rotate 90° (T)"><svg viewBox="0 0 24 24"><path d="M15.5 3.5 13 1v2.06A9 9 0 0 0 4.07 11h2.02A7 7 0 0 1 13 5.08V7l2.5-2.5L16 4zM8 9h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zm0 2v8h8v-8z"/></svg></button>
     <button id="btnDownload" title="Download this file (D)"><svg viewBox="0 0 24 24"><path d="M11 3h2v9.17l3.59-3.58L18 10l-6 6-6-6 1.41-1.41L11 12.17zM5 18h14v2H5z"/></svg></button>
+    <button id="btnMore" title="More: details, speed, cast"><svg viewBox="0 0 24 24"><path d="M5 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button>
     <button id="btnCapture" title="Save the paused video frame as an image (C)"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3zm3 4.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
     <span class="sep"></span>
     <span id="timeAdj">
@@ -45,6 +46,23 @@
     <button id="btnSettings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
     <span id="secretZone" role="presentation"></span>
   </nav>
+
+  <div id="clock" hidden><div id="clockTime"></div><div id="clockDate"></div></div>
+  <div id="sleepScreen" hidden><span>Sleeping — tap to wake for 15 minutes</span></div>
+
+  <div id="moreMenu" hidden>
+    <button id="mDetails" class="mItem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 4v2h2V8zm0 4v6h2v-6z"/></svg>Details <kbd>I</kbd></button>
+    <div class="mItem mSpeed"><svg viewBox="0 0 24 24"><path d="M12 4a10 10 0 0 0-8.66 15h2.38A8 8 0 1 1 20 12a8 8 0 0 1-1.72 5H20.66A10 10 0 0 0 12 4zm4.2 4.4-5.6 4.2a1.6 1.6 0 1 0 2.2 2.2z"/></svg>Speed
+      <span id="speedBtns"><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="1.25">1¼×</button><button data-v="1.5">1½×</button><button data-v="2">2×</button></span></div>
+    <button id="mCast" class="mItem"><svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10z"/></svg><span id="castLabel">Cast to TV</span></button>
+  </div>
+
+  <aside id="detailsPanel" hidden>
+    <div class="panel">
+      <header><h2>Details</h2><button id="btnCloseDetails" class="ghost" title="Close">✕</button></header>
+      <div id="detailsBody"></div>
+    </div>
+  </aside>
 
   <div id="version" aria-label="App version"></div>
 
@@ -79,7 +97,7 @@
         <h2>Folders</h2>
         <button id="btnCloseFolders" class="ghost" title="Close">✕</button>
       </header>
-      <div class="folderSearch"><input id="folderFilter" type="search" placeholder="Filter folders…" autocomplete="off"></div>
+      <div class="folderSearch"><input id="folderFilter" type="search" placeholder="Search folders and files…" autocomplete="off"></div>
       <ul id="folderList"></ul>
     </div>
   </aside>
@@ -102,6 +120,8 @@
         <p class="note">Everything under the private root plays after the PIN is entered. Hide any folders you don't want played.</p>
         <div class="picker" data-root="private"></div>
         <label class="row"><input type="checkbox" id="setPrivateIncludesPublic"> Private mode also plays public folders</label>
+        <label class="row num">Lock private mode after this many idle minutes (0 = never)
+          <input type="number" id="setIdleLock" min="0" max="1440" step="1"></label>
       </section>
 
       <section>
@@ -137,6 +157,20 @@
         <label class="row"><input type="checkbox" id="setKenBurns"> Slow pan &amp; zoom on photos</label>
         <label class="row num">Fit
           <select id="setFit"><option value="contain">Whole picture (letterbox)</option><option value="cover">Fill screen (crop)</option></select></label>
+      </section>
+
+      <section>
+        <h3>Clock and sleep</h3>
+        <label class="row"><input type="checkbox" id="setClock"> Show a clock in the corner</label>
+        <label class="row"><input type="checkbox" id="setSleep"> Turn the screen off at night</label>
+        <label class="row num">From <input type="time" id="setSleepFrom"> to <input type="time" id="setSleepTo"></label>
+        <p class="note">The screen goes black and playback pauses during these hours. Tap it to wake it for 15 minutes.</p>
+      </section>
+
+      <section>
+        <h3>Immich</h3>
+        <p id="immichStatus" class="note"></p>
+        <button id="btnImmichRefresh" class="ghost" hidden>Refresh from Immich</button>
       </section>
 
       <section>

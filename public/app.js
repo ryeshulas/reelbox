@@ -122,6 +122,16 @@
     await switchLibrary();
     flash('🔓');
   });
+  // Auto-lock: back to public after a period without interaction
+  let lastActivity = Date.now();
+  ['pointerdown', 'keydown', 'wheel'].forEach((ev) => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true, capture: true }));
+  setInterval(() => {
+    const mins = config && config.privateIdleMinutes;
+    if (mode === 'private' && mins > 0 && $('settings').hidden && Date.now() - lastActivity > mins * 60000) {
+      enterPublic().then(() => toast(`Locked after ${mins} min without activity`, 3000));
+    }
+  }, 15000);
+
   async function enterPublic() {
     mode = 'public';
     if ($('settings').hidden) await dropToken();
@@ -228,12 +238,14 @@
       video.muted = muted || autoMuted;
       if (cur.x) startTranscode(0, my);   // a format browsers can't play at all
       else playSrc(mediaUrl(cur), my);
+      castCurrent();
     } else {
       stopVideo(); video.hidden = true;
       image.hidden = false;
       image.onload = () => { if (my === seq) { startTimer('image', imageSecs()); startKenBurns(); } };
       image.onerror = () => { if (my === seq) skipBroken(); };
       image.src = mediaUrl(cur);
+      castCurrent();
     }
     preloadNext();
     updateButtons();
@@ -241,6 +253,8 @@
 
   function playSrc(src, my) {
     video.src = src;
+    video.defaultPlaybackRate = video.playbackRate = speed;
+    if (casting()) video.muted = true;   // the TV plays the sound
     const p = video.play();
     if (p) p.catch((err) => {
       if (my !== seq) return;
@@ -266,6 +280,7 @@
     }
     tc.offset = at;
     playSrc(withParams(mediaUrl(cur), 'tc=1&ss=' + at.toFixed(2)), my);
+    castCurrent();
   }
   const vTime = () => (tc ? tc.offset : 0) + (video.currentTime || 0);
   function vDur() { if (tc) return tc.duration || 0; const d = video.duration; return Number.isFinite(d) ? d : 0; }
@@ -454,7 +469,7 @@
   let lastT = performance.now();
   function frame(t) {
     const dt = t - lastT; lastT = t;
-    if (timer && !hold && !document.hidden && !dragging && zoom.s === 1) {
+    if (timer && !hold && !sleeping && !document.hidden && !dragging && zoom.s === 1) {
       timer.remaining -= dt;
       if (timer.remaining <= 0) { timer = null; next(); }
     }
@@ -512,7 +527,7 @@
     document.body.classList.remove('idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!$('settings').hidden || !$('pinModal').hidden || !$('folderPanel').hidden || document.body.classList.contains('paused')) return wake();
+      if (!$('settings').hidden || !$('pinModal').hidden || !$('detailsPanel').hidden || !$('folderPanel').hidden || document.body.classList.contains('paused')) return wake();
       document.body.classList.add('idle');
     }, 3000);
   }
@@ -537,6 +552,12 @@
   // ---------- input ----------
   $('btnFolders').onclick = openFolders;
   $('btnRotate').onclick = rotate;
+  $('btnMore').onclick = () => ($('moreMenu').hidden ? openMore() : closeMore());
+  $('mDetails').onclick = openDetails;
+  $('mCast').onclick = castClick;
+  document.querySelectorAll('#speedBtns button').forEach((b) => { b.onclick = () => setSpeed(Number(b.dataset.v)); });
+  $('btnCloseDetails').onclick = closeDetails;
+  $('detailsPanel').addEventListener('pointerdown', (e) => { if (e.target.id === 'detailsPanel') closeDetails(); });
   $('btnFav').onclick = toggleFav;
   $('btnHide').onclick = hideCurrent;
   $('btnDownload').onclick = downloadCurrent;
@@ -555,6 +576,171 @@
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
+
+  // ---------- ⋯ More menu ----------
+  const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
+  let speed = 1;
+  function setSpeed(v) {
+    speed = v;
+    video.defaultPlaybackRate = video.playbackRate = v;
+    document.querySelectorAll('#speedBtns button').forEach((b) => b.classList.toggle('on', Number(b.dataset.v) === v));
+    toast(`Speed ${v}×`, 900);
+  }
+  function stepSpeed(dir) {
+    const i = SPEEDS.indexOf(speed);
+    setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 1 : i) + dir))]);
+  }
+  function openMore() {
+    const m = $('moreMenu'), r = $('btnMore').getBoundingClientRect();
+    m.hidden = false;
+    m.style.right = Math.round(innerWidth - r.left + 8) + 'px';
+    m.style.top = Math.round(Math.max(8, Math.min(innerHeight - m.offsetHeight - 40, r.top + r.height / 2 - m.offsetHeight / 2))) + 'px';
+    $('castLabel').textContent = casting() ? 'Stop casting' : 'Cast to TV';
+  }
+  function closeMore() { $('moreMenu').hidden = true; }
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('moreMenu').hidden && !$('moreMenu').contains(e.target) && !$('btnMore').contains(e.target)) closeMore();
+  });
+
+  // ---------- details panel ----------
+  let detailsHeld = false;
+  function fmtExifDate(v) {
+    const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/.exec(String(v || ''));
+    if (!m) return null;
+    const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+    return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  }
+  async function openDetails() {
+    if (!cur) return;
+    closeMore();
+    const it = cur;
+    const body = $('detailsBody');
+    body.innerHTML = '<p class="note">Loading…</p>';
+    $('detailsPanel').hidden = false;
+    if (!hold) { detailsHeld = true; setHold(true); }   // stay on this item while reading
+    let d;
+    try { d = await api('api/details?id=' + encodeURIComponent(it.id)); } catch (e) { body.innerHTML = ''; body.textContent = e.message; return; }
+    if (cur !== it) return;
+    const m = d.meta || {}, rows = [];
+    const add = (k, v) => { if (v !== null && v !== undefined && v !== '') rows.push([k, String(v)]); };
+    add('Name', d.name);
+    add('Folder', (d.root === 'private' ? 'Private: ' : '') + (d.path.includes('/') ? d.path.slice(0, d.path.lastIndexOf('/')) : '(top level)'));
+    add('Date taken', fmtExifDate(m.DateTimeOriginal) || fmtExifDate(m.CreateDate));
+    add('File date', new Date(d.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
+    add('Size', d.size >= 1048576 ? (d.size / 1048576).toFixed(1) + ' MB' : Math.round(d.size / 1024) + ' KB');
+    if (m.ImageWidth && m.ImageHeight) add('Dimensions', `${m.ImageWidth} × ${m.ImageHeight}`);
+    if (m.Duration) add('Length', fmt(m.Duration));
+    if (m.VideoFrameRate) add('Frame rate', Math.round(m.VideoFrameRate * 100) / 100 + ' fps');
+    add('Camera', [m.Make, m.Model].filter(Boolean).join(' ').replace(/^(\w+) \1 /i, '$1 '));
+    add('Lens', m.LensModel);
+    const ex = [];
+    if (m.ExposureTime) ex.push(m.ExposureTime >= 1 ? m.ExposureTime + ' s' : '1/' + Math.round(1 / m.ExposureTime) + ' s');
+    if (m.FNumber) ex.push('f/' + m.FNumber);
+    if (m.ISO) ex.push('ISO ' + m.ISO);
+    if (m.FocalLength) ex.push(Math.round(m.FocalLength) + ' mm');
+    add('Exposure', ex.join(' · '));
+    const lat = Number(m.GPSLatitude), lon = Number(m.GPSLongitude);
+    const hasGps = Number.isFinite(lat) && Number.isFinite(lon) && (lat || lon);
+    if (hasGps) add('Location', `${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+    body.innerHTML = '';
+    const dl = document.createElement('dl');
+    rows.forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); });
+    body.appendChild(dl);
+    if (hasGps) {
+      const dLat = 0.01, dLon = 0.015;
+      const f = document.createElement('iframe');
+      f.className = 'map'; f.loading = 'lazy'; f.referrerPolicy = 'no-referrer'; f.title = 'Map';
+      f.src = `https://www.openstreetmap.org/export/embed.html?bbox=${lon - dLon},${lat - dLat},${lon + dLon},${lat + dLat}&layer=mapnik&marker=${lat},${lon}`;
+      const a = document.createElement('a');
+      a.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = 'Open in OpenStreetMap'; a.className = 'mapLink';
+      body.append(f, a);
+    } else if (!config.tools.capture) {
+      const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Camera details need exiftool on the server.'; body.appendChild(p);
+    }
+  }
+  function closeDetails() {
+    $('detailsPanel').hidden = true;
+    if (detailsHeld) { detailsHeld = false; setHold(false); }
+  }
+
+  // ---------- cast to TV ----------
+  // Chromecast: Google Cast SDK (Chrome, page served over HTTPS). AirPlay: Safari's picker (videos only).
+  let castCtx = null, castSession = null;
+  const casting = () => !!castSession;
+  if (window.isSecureContext && /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent)) {
+    window.__onGCastApiAvailable = (ok) => {
+      if (!ok || !window.cast || !cast.framework) return;
+      castCtx = cast.framework.CastContext.getInstance();
+      castCtx.setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+      castCtx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED, (e) => {
+        const S = cast.framework.SessionState;
+        if (e.sessionState === S.SESSION_STARTED || e.sessionState === S.SESSION_RESUMED) {
+          castSession = castCtx.getCurrentSession(); video.muted = true; toast('Casting to ' + (castSession.getCastDevice().friendlyName || 'TV'), 2000); castCurrent();
+        } else if (e.sessionState === S.SESSION_ENDED) {
+          castSession = null; video.muted = muted || autoMuted; toast('Stopped casting', 1500);
+        }
+      });
+    };
+    const sc = document.createElement('script');
+    sc.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    document.head.appendChild(sc);
+  }
+  const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', heic: 'image/jpeg', heif: 'image/jpeg', avif: 'image/avif',
+    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska' };
+  function castCurrent() {
+    if (!castSession || !cur || !window.chrome || !chrome.cast) return;
+    const ext = cur.n.split('.').pop().toLowerCase();
+    let rel = mediaUrl(cur), type = MIME[ext] || (cur.t === 'v' ? 'video/mp4' : 'image/jpeg');
+    if (cur.t === 'v' && (cur.x || tc)) { rel = withParams(rel, 'tc=1&ss=' + (tc ? tc.offset : 0).toFixed(2)); type = 'video/mp4'; }
+    const mi = new chrome.cast.media.MediaInfo(new URL(rel, location.href).href, type);
+    mi.metadata = new chrome.cast.media.GenericMediaMetadata();
+    mi.metadata.title = cur.n.split('/').pop();
+    const req = new chrome.cast.media.LoadRequest(mi);
+    req.autoplay = true;
+    if (cur.t === 'v' && !tc) req.currentTime = video.currentTime || 0;
+    castSession.loadMedia(req).catch(() => toast('The TV could not play this item'));
+  }
+  function castClick() {
+    closeMore();
+    if (castSession) { castCtx.endCurrentSession(true); return; }
+    if (castCtx) { castCtx.requestSession().catch(() => {}); return; }
+    if (video.webkitShowPlaybackTargetPicker) {
+      if (cur && cur.t === 'v') video.webkitShowPlaybackTargetPicker();
+      else toast('AirPlay works while a video is playing');
+      return;
+    }
+    if (video.remote && video.remote.prompt && cur && cur.t === 'v') { video.remote.prompt().catch(() => toast('No cast devices found')); return; }
+    toast(window.isSecureContext ? 'Casting needs Chrome (Chromecast) or Safari (AirPlay)' : 'Casting needs Reelbox opened over HTTPS (or Safari for AirPlay)', 4000);
+  }
+
+  // ---------- clock and screen-off schedule ----------
+  let sleeping = false, wokeUntil = 0, sleepWasPlaying = false;
+  const toMins = (hhmm) => { const [h, m] = String(hhmm || '0:0').split(':').map(Number); return h * 60 + m; };
+  function inSleepWindow(d) {
+    if (!config.sleepEnabled) return false;
+    const now = d.getHours() * 60 + d.getMinutes(), a = toMins(config.sleepFrom), b = toMins(config.sleepTo);
+    return a === b ? false : a < b ? now >= a && now < b : now >= a || now < b;
+  }
+  function tickClock() {
+    const d = new Date();
+    const c = $('clock');
+    c.hidden = !config.showClock;
+    if (config.showClock) {
+      $('clockTime').textContent = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+      $('clockDate').textContent = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+    const shouldSleep = inSleepWindow(d) && Date.now() > wokeUntil;
+    if (shouldSleep && !sleeping) {
+      sleeping = true; sleepWasPlaying = cur && cur.t === 'v' && !video.paused;
+      video.pause(); $('sleepScreen').hidden = false;
+    } else if (!shouldSleep && sleeping) {
+      sleeping = false; $('sleepScreen').hidden = true;
+      if (sleepWasPlaying) video.play().catch(() => {});
+    }
+  }
+  $('sleepScreen').addEventListener('click', () => { wokeUntil = Date.now() + 15 * 60000; tickClock(); toast('Awake for 15 minutes', 1800); });
+  setInterval(tickClock, 10000);
 
   // ---------- favourites / hide ----------
   async function mark(id, body) {
@@ -758,6 +944,8 @@
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
     if (!$('folderPanel').hidden) { if (e.key === 'Escape') closeFolders(); return; }
+    if (!$('detailsPanel').hidden) { if (e.key === 'Escape' || e.key === 'i' || e.key === 'I') closeDetails(); return; }
+    if (!$('moreMenu').hidden && e.key === 'Escape') { closeMore(); return; }
     if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key) {
@@ -766,6 +954,10 @@
       case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); e.shiftKey ? nextFolder() : next(); break;
       case 'g': case 'G': nextFolder(); break;
       case 'l': case 'L': openFolders(); break;
+      case '/': e.preventDefault(); openFolders(); $('folderFilter').focus(); break;
+      case 'i': case 'I': openDetails(); break;
+      case '[': stepSpeed(-1); break;
+      case ']': stepSpeed(1); break;
       case 't': case 'T': rotate(); break;
       case 'h': case 'H': toggleFav(); break;
       case 'x': case 'X': hideCurrent(); break;
@@ -830,6 +1022,7 @@
       items = [];
     }
     if (started) startPlayback(allowResume);
+    loadImmich();
     updateStatus({});
   }
 
@@ -864,16 +1057,28 @@
   }
 
 
+  // ---------- Immich collections ----------
+  let immichCols = null;
+  async function loadImmich() {
+    immichCols = null;
+    if (!config.tools || !config.tools.immich) return;
+    try { const r = await api('api/immich?scope=' + mode); if (r.configured) immichCols = { favourites: r.favourites || [], albums: r.albums || [] }; }
+    catch {}
+  }
+
   // ---------- folder chooser ----------
   // Start playing a chosen folder from its first item (date order); random folders follow afterwards
-  function playFavourites() {
+  // Play a list of items in date order next; random folders follow when it ends
+  function playList(list, label) {
+    if (!list.length) return;
     playMode = 'folders';
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
-    queue = queue.concat(sortByDate(items.filter((it) => favs.has(it.id))));
+    queue = queue.concat(sortByDate(list));
     closeFolders();
     show(qi + 1);
-    toast('Playing favourites', 1200);
+    if (label) toast(label, 1400);
   }
+  function playFavourites() { playList(items.filter((it) => favs.has(it.id)), 'Playing favourites'); }
   function playFolder(f) {
     playMode = 'folders';
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
@@ -926,9 +1131,22 @@
       li.append(tog, b); ul.appendChild(li);
     }
 
-    if (q) {   // filtering: flat list of matching folders that have media
+    function special(icon, label, count, onClick, cls, depth) {
+      const li = document.createElement('li'); li.className = cls || '';
+      const tog = document.createElement('button'); tog.className = 'tog'; tog.disabled = true; tog.style.marginLeft = (6 + (depth || 0) * 18) + 'px';
+      const b = document.createElement('button'); b.className = 'pick';
+      const name = document.createElement('span'); name.className = 'fname'; name.textContent = label;
+      const n = document.createElement('span'); n.className = 'fcount'; n.textContent = count;
+      b.append(icon + ' ', name, n); b.onclick = onClick;
+      li.append(tog, b); ul.appendChild(li);
+      return { li, tog };
+    }
+
+    if (q) {   // search: matching files (play them all) and matching folders
+      const files = items.filter((it) => it.n.toLowerCase().includes(q));
       const hits = [...counts.keys()].filter((f) => f && f.toLowerCase().includes(q)).sort(cmp);
-      if (!hits.length) { msg('No folders match.'); return; }
+      if (!files.length && !hits.length) { msg('Nothing matches.'); return; }
+      if (files.length) special('▶', `Play ${files.length} matching file${files.length === 1 ? '' : 's'}`, '', () => playList(files, `Playing ${files.length} match${files.length === 1 ? '' : 'es'} for “${q}”`), 'searchRow');
       hits.forEach((f) => row({ path: f, count: counts.get(f) }, 0, f));
       return;
     }
@@ -947,14 +1165,19 @@
     }
     (function total(n) { n.total = n.count; for (const k of n.children.values()) n.total += total(k); return n.total; })(root);
     const favCount = items.filter((it) => favs.has(it.id)).length;
-    if (favCount) {
-      const li = document.createElement('li'); li.className = 'favRow';
-      const tog = document.createElement('button'); tog.className = 'tog'; tog.disabled = true; tog.style.marginLeft = '6px';
-      const b = document.createElement('button'); b.className = 'pick';
-      const name = document.createElement('span'); name.className = 'fname'; name.textContent = 'Favourites';
-      const n = document.createElement('span'); n.className = 'fcount'; n.textContent = favCount;
-      b.append('♥ ', name, n); b.onclick = playFavourites;
-      li.append(tog, b); ul.appendChild(li);
+    if (favCount) special('♥', 'Favourites', favCount, playFavourites, 'favRow');
+    // Immich albums and favourites (when connected)
+    if (immichCols && (immichCols.favourites.length || immichCols.albums.length)) {
+      const byId = new Map(items.map((it) => [it.id, it]));
+      const pick = (ids) => ids.map((id) => byId.get(id)).filter(Boolean);
+      if (immichCols.favourites.length) special('★', 'Immich favourites', immichCols.favourites.length, () => playList(pick(immichCols.favourites), 'Playing Immich favourites'), 'immichRow');
+      if (immichCols.albums.length) {
+        const open = openTree.has('\u0000immich');
+        const { tog } = special('🖼', 'Immich albums', immichCols.albums.length, () => { open ? openTree.delete('\u0000immich') : openTree.add('\u0000immich'); renderFolders(); }, 'immichRow');
+        tog.disabled = false; tog.textContent = open ? '▾' : '▸';
+        tog.onclick = () => { open ? openTree.delete('\u0000immich') : openTree.add('\u0000immich'); renderFolders(); };
+        if (open) immichCols.albums.forEach((a) => special('🖼', a.name, a.ids.length, () => playList(pick(a.ids), `Playing album “${a.name}”`), 'immichRow', 1));
+      }
     }
     if (root.count) row({ path: '', count: root.count, total: root.count }, 0, '(top level)');
     (function walk(node, depth) {
@@ -996,6 +1219,12 @@
     $('setTransition').value = s.transition;
     $('setKenBurns').checked = s.kenBurns;
     loadHiddenList();
+    $('setIdleLock').value = s.privateIdleMinutes;
+    $('setClock').checked = s.showClock;
+    $('setSleep').checked = s.sleepEnabled;
+    $('setSleepFrom').value = s.sleepFrom;
+    $('setSleepTo').value = s.sleepTo;
+    loadImmichStatus(false);
     $('setPrivateIncludesPublic').checked = s.privateIncludesPublic;
     document.querySelectorAll('.picker').forEach((el) => initPicker(el));
     $('settings').hidden = false;
@@ -1091,6 +1320,11 @@
       resume: $('setResume').checked,
       transition: $('setTransition').value,
       kenBurns: $('setKenBurns').checked,
+      privateIdleMinutes: parseFloat($('setIdleLock').value),
+      showClock: $('setClock').checked,
+      sleepEnabled: $('setSleep').checked,
+      sleepFrom: $('setSleepFrom').value,
+      sleepTo: $('setSleepTo').value,
       privateIncludesPublic: $('setPrivateIncludesPublic').checked,
     };
     let saved;
@@ -1098,7 +1332,9 @@
     catch (e) { toast('Save failed: ' + e.message, 4000); return; }
     const orderChanged = config.folderOrder !== saved.folderOrder || config.dateSource !== saved.dateSource;
     config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo,
-      folderOrder: saved.folderOrder, dateSource: saved.dateSource, resume: saved.resume, transition: saved.transition, kenBurns: saved.kenBurns };
+      folderOrder: saved.folderOrder, dateSource: saved.dateSource, resume: saved.resume, transition: saved.transition, kenBurns: saved.kenBurns,
+      privateIdleMinutes: saved.privateIdleMinutes, showClock: saved.showClock, sleepEnabled: saved.sleepEnabled, sleepFrom: saved.sleepFrom, sleepTo: saved.sleepTo };
+    tickClock();
     if (orderChanged) { rebuildAhead(); updateInfo(); }
     imageAdj = 0; videoAdj = 0; updateTimeLabel();
     applyDisplay();
@@ -1108,6 +1344,24 @@
     libScanning = true;
     setTimeout(async () => { await waitForScan(); await switchLibrary(); }, 300);
   };
+  async function loadImmichStatus(refresh) {
+    const box = $('immichStatus');
+    if (!config.tools || !config.tools.immich) {
+      box.textContent = 'Not connected. Set IMMICH_URL, IMMICH_API_KEY and IMMICH_PATH_MAP in .env to show your Immich albums and favourites in the folder list.';
+      $('btnImmichRefresh').hidden = true; return;
+    }
+    $('btnImmichRefresh').hidden = false;
+    box.textContent = refresh ? 'Refreshing…' : 'Checking…';
+    let r;
+    try { r = await api('api/immich/status' + (refresh ? '?refresh=1' : '')); } catch (e) { box.textContent = e.message; return; }
+    const lines = [];
+    if (r.error) lines.push('⚠ ' + r.error);
+    else lines.push(`Connected to ${r.url}: ${r.albums} albums, ${r.favourites} favourites.`);
+    if (r.total) lines.push(`${r.matched} of ${r.total} Immich file paths matched your folders.`);
+    if (r.unmatched && r.unmatched.length) lines.push('Unmatched paths look like: ' + r.unmatched.join(' , ') + ' — check IMMICH_PATH_MAP.');
+    box.textContent = lines.join('\n');
+    if (refresh) loadImmich();
+  }
   async function loadHiddenList() {
     const ul = $('hiddenFiles'); ul.innerHTML = '<li class="empty">Loading…</li>';
     let list = [];
@@ -1128,6 +1382,7 @@
       await new Promise((r) => setTimeout(r, 1000));
     }
   }
+  $('btnImmichRefresh').onclick = () => loadImmichStatus(true);
   $('btnRescan').onclick = async () => {
     try {
       await api('api/rescan', { method: 'POST' });
@@ -1155,6 +1410,7 @@
       $('version').title = `Reelbox ${config.version}` + (config.build ? ` · build ${config.build}` : '');
     }
     placeVersion();
+    tickClock();
     started = true;
     $('startOverlay').hidden = true;
     updateButtons();

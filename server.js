@@ -8,6 +8,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const media = require('./media');
+const immich = require('./immich');
 
 const PORT = parseInt(process.env.PORT || '8788', 10);
 const ROOTS = {
@@ -65,6 +66,11 @@ const DEFAULT_SETTINGS = {
   resume: true,               // pick up where this device left off (public mode)
   transition: 'fade',         // fade | none
   kenBurns: false,            // slow pan-and-zoom on photos
+  privateIdleMinutes: 10,     // return to public after this long without interaction (0 = never)
+  showClock: false,           // dim clock in the corner
+  sleepEnabled: false,        // black screen + paused playback during sleepFrom..sleepTo
+  sleepFrom: '23:00',
+  sleepTo: '07:00',
   showInfo: true,             // show file name overlay
 };
 
@@ -155,9 +161,11 @@ function sanitizeSettings(input, base) {
   const s = { ...base };
   if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
   if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
+  if ('privateIdleMinutes' in input) s.privateIdleMinutes = clampNum(input.privateIdleMinutes, 0, 1440, base.privateIdleMinutes);
+  for (const k of ['sleepFrom', 'sleepTo']) if (typeof input[k] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(input[k])) s[k] = input[k];
   if (input.dateSource === 'capture' || input.dateSource === 'file') s.dateSource = input.dateSource;
   if (input.transition === 'fade' || input.transition === 'none') s.transition = input.transition;
-  for (const k of ['includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic', 'resume', 'kenBurns']) {
+  for (const k of ['includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic', 'resume', 'kenBurns', 'showClock', 'sleepEnabled']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   if ('videoDelay' in input) s.videoDelay = clampNum(input.videoDelay, 0, 3600, base.videoDelay);
@@ -187,7 +195,9 @@ const playerConfig = () => ({
   fit: settings.fit, showInfo: settings.showInfo, folderOrder: settings.folderOrder, pinRequired: !!PIN,
   dateSource: settings.dateSource, resume: settings.resume, transition: settings.transition, kenBurns: settings.kenBurns,
   version: VERSION, build: BUILD,
-  tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg },
+  privateIdleMinutes: settings.privateIdleMinutes, showClock: settings.showClock,
+  sleepEnabled: settings.sleepEnabled, sleepFrom: settings.sleepFrom, sleepTo: settings.sleepTo,
+  tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg, hw: media.tools.vaapi, immich: immich.configured },
 });
 
 // ---------- capture-date cache ----------
@@ -395,6 +405,34 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (p === '/api/details' && req.method === 'GET') {   // info panel
+    const d = decId(url.searchParams.get('id') || '');
+    const abs = d ? resolveIn(d.rootKey, d.rel) : null;
+    if (!abs) return sendJson(res, 400, { error: 'Bad id' });
+    if (d.rootKey === 'private' && !authed()) return denied();
+    let st;
+    try { st = await fsp.stat(abs); } catch { return sendJson(res, 404, { error: 'Not found' }); }
+    const x = await media.readDetails(abs);
+    return sendJson(res, 200, { name: path.basename(abs), path: d.rel, root: d.rootKey, size: st.size, modified: st.mtime.toISOString(), meta: x });
+  }
+
+  if (p === '/api/immich' && req.method === 'GET') {   // Immich albums + favourites, limited to what this mode plays
+    const scope = url.searchParams.get('scope') === 'private' ? 'private' : 'public';
+    if (scope === 'private' && !authed()) return denied();
+    const c = await immich.collections(encId);
+    if (!c.configured) return sendJson(res, 200, { configured: false });
+    const all = scope === 'private'
+      ? (settings.privateIncludesPublic ? library.private.concat(library.public) : library.private)
+      : library.public;
+    const live = new Set(all.filter((i) => !marks.hidden.has(i.id)).map((i) => i.id));
+    const keep = (ids) => [...new Set(ids)].filter((id) => live.has(id));
+    return sendJson(res, 200, {
+      configured: true, error: c.error,
+      favourites: keep(c.favourites || []),
+      albums: (c.albums || []).map((a) => ({ id: a.id, name: a.name, ids: keep(a.ids) })).filter((a) => a.ids.length),
+    });
+  }
+
   if (p === '/api/library' && req.method === 'GET') {
     const scope = url.searchParams.get('scope') === 'private' ? 'private' : 'public';
     if (scope === 'private' && !authed()) return denied();
@@ -494,6 +532,16 @@ async function handle(req, res) {
           : `The ${rootKey} media root isn't mounted or readable (${e.code || e.message})`;
         return sendJson(res, 404, { error: msg });
       }
+    }
+
+    if (p === '/api/immich/status' && req.method === 'GET') {   // setup help in Settings
+      if (!immich.configured) return sendJson(res, 200, { configured: false });
+      const c = await immich.collections(encId, url.searchParams.has('refresh'));
+      return sendJson(res, 200, {
+        configured: true, url: immich.url, error: c.error, maps: immich.maps,
+        favourites: (c.favourites || []).length, albums: (c.albums || []).length,
+        total: c.total, matched: c.matched, unmatched: c.unmatched, loadedAt: c.loadedAt,
+      });
     }
 
     if (p === '/api/hidden' && req.method === 'GET') {   // hidden files, for Settings

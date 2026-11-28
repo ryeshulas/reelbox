@@ -23,6 +23,28 @@ GitHub Actions builds the image on every push to `main` and publishes it to
 2. `sudo docker compose up -d`
 3. Open `http://<host>:8788`. Everything under the public root plays right away. To leave folders out, click ⚙, enter the PIN, and mark them **Hide**.
 
+**Private auto-lock.** Private mode returns to public after the number of idle minutes set in Settings (default
+10; 0 turns it off).
+
+**Details.** ⋯ → Details (or I) shows when a photo or video was taken, the camera and exposure, size, length, and a
+small OpenStreetMap map when it has a location (the map loads from openstreetmap.org).
+
+**Casting.** ⋯ → Cast to TV uses Chromecast from Chrome, which only works when Reelbox is opened over **HTTPS**
+(e.g. through your reverse proxy or Cloudflare tunnel), and the Chromecast must be able to reach that same address.
+In Safari it opens the AirPlay picker for videos. Items keep changing on the TV as they do in the browser.
+
+**Clock and sleep.** Settings → Clock and sleep shows a dim clock in the corner and can black the screen and pause
+playback overnight; tap the black screen to wake it for 15 minutes.
+
+**Immich.** Set `IMMICH_URL`, `IMMICH_API_KEY` and `IMMICH_PATH_MAP` in `.env` and the folder list gains *Immich
+favourites* and *Immich albums*. Reelbox plays the files from its own folders, so `IMMICH_PATH_MAP` says where
+Immich's files are: `<path as Immich sees it>=<public|private>/<folder in Reelbox>`. Settings → Immich shows how many
+paths matched and examples of any that didn't, which tells you what the left-hand side should be.
+
+**Hardware video conversion.** On an Intel NAS, uncomment the `devices` and `group_add` lines in the compose file and set
+`RENDER_GID` in `.env` (`stat -c %g /dev/dri/renderD128`). Reelbox then converts videos with Quick Sync, and falls
+back to software automatically if that fails. The startup log shows `vaapi yes` when it's active.
+
 **Versions.** The app version (from `package.json`) shows under the toolbar; hover it to see the exact build.
 Each release is also published as `ghcr.io/ryeshulas/reelbox:<version>` (e.g. `:1.0.0`) if you want to pin one.
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
@@ -59,6 +81,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | `RESCAN_INTERVAL_MINUTES` | `30` | Automatic rescan interval; `0` disables |
 | `SESSION_HOURS` | `12` | Server-side lifetime of a PIN unlock |
 | `HEIC_CACHE_MB` | `2000` | Size cap for converted HEIC photos in `/config/cache/heic` |
+| `HW_ACCEL` | `auto` | `auto` uses Intel Quick Sync when `/dev/dri` is passed in; `none` turns it off |
+| `IMMICH_URL` / `IMMICH_API_KEY` / `IMMICH_PATH_MAP` | unset | Immich connection (see above) |
 | `MAX_TRANSCODES` | `2` | Video conversions allowed at once (oldest is stopped first) |
 | `AUTH_USER` / `AUTH_PASS` | unset | Optional HTTP basic auth on the whole site |
 
@@ -75,6 +99,10 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Favourite / unfavourite | ♥ | H | |
 | Never show this file again (with Undo) | 🚫 | X | |
 | Rotate 90° clockwise | ⟳ | T | |
+| More: details, speed, cast | ⋯ | | |
+| Photo / video details | ⋯ → Details | I | |
+| Playback speed | ⋯ → Speed | [ / ] | |
+| Search folders and files | ☰ | / | |
 | Download the current file | ⤓ | D | |
 | Save the paused video frame as a JPEG | 📷 | C | |
 | Skip to the next random folder | 📁⏭ | G or Shift+→ | |

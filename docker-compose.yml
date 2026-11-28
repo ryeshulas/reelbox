@@ -14,7 +14,19 @@ services:
       - TZ=${TZ:-America/Los_Angeles}
       - RESCAN_INTERVAL_MINUTES=${RESCAN_INTERVAL_MINUTES:-30}
       - SESSION_HOURS=${SESSION_HOURS:-12}
+      # Optional: Immich albums and favourites in the folder list
+      - IMMICH_URL=${IMMICH_URL:-}
+      - IMMICH_API_KEY=${IMMICH_API_KEY:-}
+      - IMMICH_PATH_MAP=${IMMICH_PATH_MAP:-}
+      # Hardware video conversion: auto (use the GPU if passed in below) or none
+      - HW_ACCEL=${HW_ACCEL:-auto}
     volumes:
       - ${CONFIG_PATH}:/config
       - ${PUBLIC_MEDIA_PATH}:/media/public:ro
       - ${PRIVATE_MEDIA_PATH}:/media/private:ro
+    # Optional: Intel Quick Sync for faster video conversion (UGREEN DXP4800 Plus and other Intel NAS).
+    # Uncomment both blocks and set RENDER_GID in .env (find it with: stat -c %g /dev/dri/renderD128)
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "${RENDER_GID}"
