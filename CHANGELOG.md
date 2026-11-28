@@ -3,6 +3,13 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.2.0 — 2026-11-27
+
+- Details is now a toggle (⋯ → Show/Hide details, the ✕ on the details, or I) that stays open and follows each item
+- Desktop: details show on the left; phones: the picture moves to the top and details show underneath
+- Much smaller details font, and an opacity slider (remembered per device)
+- ¼× playback speed
+
 ## 1.1.0 — 2026-11-27
 
 - Private mode locks itself after a set number of idle minutes (Settings, default 10)

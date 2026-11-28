@@ -26,7 +26,7 @@ GitHub Actions builds the image on every push to `main` and publishes it to
 **Private auto-lock.** Private mode returns to public after the number of idle minutes set in Settings (default
 10; 0 turns it off).
 
-**Details.** ⋯ → Details (or I) shows when a photo or video was taken, the camera and exposure, size, length, and a
+**Details.** ⋯ → Show details (or I) turns on a details display that follows each item: on a desktop it sits on the left, on a phone the picture moves to the top and the details sit underneath. It has an opacity slider (remembered per device) and closes from the menu, its ✕, or I. It shows when a photo or video was taken, the camera and exposure, size, length, and a
 small OpenStreetMap map when it has a location (the map loads from openstreetmap.org).
 
 **Casting.** ⋯ → Cast to TV uses Chromecast from Chrome, which only works when Reelbox is opened over **HTTPS**
@@ -100,7 +100,7 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Never show this file again (with Undo) | 🚫 | X | |
 | Rotate 90° clockwise | ⟳ | T | |
 | More: details, speed, cast | ⋯ | | |
-| Photo / video details | ⋯ → Details | I | |
+| Show / hide details | ⋯ → Show details, or ✕ on the details | I | |
 | Playback speed | ⋯ → Speed | [ / ] | |
 | Search folders and files | ☰ | / | |
 | Download the current file | ⤓ | D | |

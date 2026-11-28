@@ -225,6 +225,7 @@
     $('emptyMsg').hidden = true;
     qi = i; cur = queue[i]; timer = null; tc = null;
     setTimeout(saveResume, 0);
+    if (detailsOn) renderDetails();
     rot = 0;
     image.classList.remove('kb');
     resetZoom(true);
@@ -527,7 +528,7 @@
     document.body.classList.remove('idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!$('settings').hidden || !$('pinModal').hidden || !$('detailsPanel').hidden || !$('folderPanel').hidden || document.body.classList.contains('paused')) return wake();
+      if (!$('settings').hidden || !$('pinModal').hidden || !$('folderPanel').hidden || document.body.classList.contains('paused')) return wake();
       document.body.classList.add('idle');
     }, 3000);
   }
@@ -553,11 +554,10 @@
   $('btnFolders').onclick = openFolders;
   $('btnRotate').onclick = rotate;
   $('btnMore').onclick = () => ($('moreMenu').hidden ? openMore() : closeMore());
-  $('mDetails').onclick = openDetails;
+  $('mDetails').onclick = toggleDetails;
   $('mCast').onclick = castClick;
   document.querySelectorAll('#speedBtns button').forEach((b) => { b.onclick = () => setSpeed(Number(b.dataset.v)); });
-  $('btnCloseDetails').onclick = closeDetails;
-  $('detailsPanel').addEventListener('pointerdown', (e) => { if (e.target.id === 'detailsPanel') closeDetails(); });
+  $('btnCloseDetails').onclick = () => setDetails(false);
   $('btnFav').onclick = toggleFav;
   $('btnHide').onclick = hideCurrent;
   $('btnDownload').onclick = downloadCurrent;
@@ -578,7 +578,7 @@
   }
 
   // ---------- ⋯ More menu ----------
-  const SPEEDS = [0.5, 1, 1.25, 1.5, 2];
+  const SPEEDS = [0.25, 0.5, 1, 1.25, 1.5, 2];
   let speed = 1;
   function setSpeed(v) {
     speed = v;
@@ -588,7 +588,7 @@
   }
   function stepSpeed(dir) {
     const i = SPEEDS.indexOf(speed);
-    setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 1 : i) + dir))]);
+    setSpeed(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 2 : i) + dir))]);
   }
   function openMore() {
     const m = $('moreMenu'), r = $('btnMore').getBoundingClientRect();
@@ -602,30 +602,46 @@
     if (!$('moreMenu').hidden && !$('moreMenu').contains(e.target) && !$('btnMore').contains(e.target)) closeMore();
   });
 
-  // ---------- details panel ----------
-  let detailsHeld = false;
+  // ---------- details display (toggled on/off; follows the item on screen) ----------
+  let detailsOn = false;
+  const detailsCache = new Map();
   function fmtExifDate(v) {
     const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)/.exec(String(v || ''));
     if (!m) return null;
     const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
     return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
-  async function openDetails() {
-    if (!cur) return;
+  function setDetails(on) {
+    detailsOn = on;
+    $('details').hidden = !on;
+    document.body.classList.toggle('detailsOn', on);
+    $('mDetailsLabel').textContent = on ? 'Hide details' : 'Show details';
+    $('mDetails').classList.toggle('on', on);
     closeMore();
-    const it = cur;
+    if (on) renderDetails();
+    // the stage changes size on phones: keep zoom/rotation and the version label in place
+    requestAnimationFrame(() => { if (zoom.s > 1 || rot) applyZoom(false); placeVersion(); });
+  }
+  function toggleDetails() { setDetails(!detailsOn); }
+  let detailsSeq = 0;
+  async function renderDetails() {
+    if (!detailsOn) return;
     const body = $('detailsBody');
-    body.innerHTML = '<p class="note">Loading…</p>';
-    $('detailsPanel').hidden = false;
-    if (!hold) { detailsHeld = true; setHold(true); }   // stay on this item while reading
-    let d;
-    try { d = await api('api/details?id=' + encodeURIComponent(it.id)); } catch (e) { body.innerHTML = ''; body.textContent = e.message; return; }
-    if (cur !== it) return;
+    if (!cur) { body.textContent = ''; return; }
+    const it = cur, my = ++detailsSeq;
+    let d = detailsCache.get(it.id);
+    if (!d) {
+      body.innerHTML = '<p class="dnote">Loading…</p>';
+      try { d = await api('api/details?id=' + encodeURIComponent(it.id)); } catch (e) { if (my === detailsSeq) body.textContent = e.message; return; }
+      detailsCache.set(it.id, d);
+      if (detailsCache.size > 300) detailsCache.delete(detailsCache.keys().next().value);
+    }
+    if (my !== detailsSeq || !detailsOn) return;
     const m = d.meta || {}, rows = [];
     const add = (k, v) => { if (v !== null && v !== undefined && v !== '') rows.push([k, String(v)]); };
     add('Name', d.name);
     add('Folder', (d.root === 'private' ? 'Private: ' : '') + (d.path.includes('/') ? d.path.slice(0, d.path.lastIndexOf('/')) : '(top level)'));
-    add('Date taken', fmtExifDate(m.DateTimeOriginal) || fmtExifDate(m.CreateDate));
+    add('Taken', fmtExifDate(m.DateTimeOriginal) || fmtExifDate(m.CreateDate));
     add('File date', new Date(d.modified).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
     add('Size', d.size >= 1048576 ? (d.size / 1048576).toFixed(1) + ' MB' : Math.round(d.size / 1024) + ' KB');
     if (m.ImageWidth && m.ImageHeight) add('Dimensions', `${m.ImageWidth} × ${m.ImageHeight}`);
@@ -655,14 +671,16 @@
       a.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`; a.target = '_blank'; a.rel = 'noopener';
       a.textContent = 'Open in OpenStreetMap'; a.className = 'mapLink';
       body.append(f, a);
-    } else if (!config.tools.capture) {
-      const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Camera details need exiftool on the server.'; body.appendChild(p);
     }
   }
-  function closeDetails() {
-    $('detailsPanel').hidden = true;
-    if (detailsHeld) { detailsHeld = false; setHold(false); }
+  // opacity slider, remembered on this device
+  function setDetailsAlpha(v) {
+    $('details').style.setProperty('--dalpha', (v / 100).toFixed(2));
+    $('detailsAlpha').value = v;
+    try { localStorage.setItem('reelbox.detailsAlpha', String(v)); } catch {}
   }
+  { let v = 75; try { v = Number(localStorage.getItem('reelbox.detailsAlpha')) || 75; } catch {} setDetailsAlpha(v); }
+  $('detailsAlpha').addEventListener('input', (e) => setDetailsAlpha(Number(e.target.value)));
 
   // ---------- cast to TV ----------
   // Chromecast: Google Cast SDK (Chrome, page served over HTTPS). AirPlay: Safari's picker (videos only).
@@ -944,7 +962,6 @@
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
     if (!$('folderPanel').hidden) { if (e.key === 'Escape') closeFolders(); return; }
-    if (!$('detailsPanel').hidden) { if (e.key === 'Escape' || e.key === 'i' || e.key === 'I') closeDetails(); return; }
     if (!$('moreMenu').hidden && e.key === 'Escape') { closeMore(); return; }
     if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -955,7 +972,7 @@
       case 'g': case 'G': nextFolder(); break;
       case 'l': case 'L': openFolders(); break;
       case '/': e.preventDefault(); openFolders(); $('folderFilter').focus(); break;
-      case 'i': case 'I': openDetails(); break;
+      case 'i': case 'I': toggleDetails(); break;
       case '[': stepSpeed(-1); break;
       case ']': stepSpeed(1); break;
       case 't': case 'T': rotate(); break;

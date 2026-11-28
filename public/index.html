@@ -51,18 +51,20 @@
   <div id="sleepScreen" hidden><span>Sleeping — tap to wake for 15 minutes</span></div>
 
   <div id="moreMenu" hidden>
-    <button id="mDetails" class="mItem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 4v2h2V8zm0 4v6h2v-6z"/></svg>Details <kbd>I</kbd></button>
+    <button id="mDetails" class="mItem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 4v2h2V8zm0 4v6h2v-6z"/></svg><span id="mDetailsLabel">Show details</span> <kbd>I</kbd></button>
     <div class="mItem mSpeed"><svg viewBox="0 0 24 24"><path d="M12 4a10 10 0 0 0-8.66 15h2.38A8 8 0 1 1 20 12a8 8 0 0 1-1.72 5H20.66A10 10 0 0 0 12 4zm4.2 4.4-5.6 4.2a1.6 1.6 0 1 0 2.2 2.2z"/></svg>Speed
-      <span id="speedBtns"><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="1.25">1¼×</button><button data-v="1.5">1½×</button><button data-v="2">2×</button></span></div>
+      <span id="speedBtns"><button data-v="0.25">¼×</button><button data-v="0.5">½×</button><button data-v="1" class="on">1×</button><button data-v="1.25">1¼×</button><button data-v="1.5">1½×</button><button data-v="2">2×</button></span></div>
     <button id="mCast" class="mItem"><svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM1 18v3h3a3 3 0 0 0-3-3zm0-4v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7zm0-4v2a9 9 0 0 1 9 9h2A11 11 0 0 0 1 10z"/></svg><span id="castLabel">Cast to TV</span></button>
   </div>
 
-  <aside id="detailsPanel" hidden>
-    <div class="panel">
-      <header><h2>Details</h2><button id="btnCloseDetails" class="ghost" title="Close">✕</button></header>
-      <div id="detailsBody"></div>
-    </div>
-  </aside>
+  <section id="details" hidden aria-label="Details">
+    <header>
+      <span class="dtitle">Details</span>
+      <label class="dalpha" title="Background opacity"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18V3z"/><path d="M12 3a9 9 0 0 1 0 18" fill="none" stroke="currentColor" stroke-width="2"/></svg><input type="range" id="detailsAlpha" min="0" max="100" step="5" aria-label="Background opacity"></label>
+      <button id="btnCloseDetails" title="Hide details (I)">✕</button>
+    </header>
+    <div id="detailsBody"></div>
+  </section>
 
   <div id="version" aria-label="App version"></div>
 
