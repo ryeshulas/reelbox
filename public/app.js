@@ -1409,13 +1409,8 @@
     } catch (e) { toast('Rescan failed: ' + e.message); }
   };
 
-  // Keep the version label centred just below the toolbar (its size changes with the screen)
-  function placeVersion() {
-    const r = $('controls').getBoundingClientRect(), v = $('version');
-    v.style.top = Math.round(r.bottom + 2) + 'px';
-    v.style.left = Math.round(r.left + r.width / 2 - v.offsetWidth / 2) + 'px';
-  }
-  window.addEventListener('resize', placeVersion);
+  function placeVersion() {}   // the version now sits in a fixed corner (kept for callers)
+
 
   // ---------- boot ----------
   (async () => {
@@ -1425,6 +1420,7 @@
     if (config.version) {
       $('version').textContent = 'v' + config.version;
       $('version').title = `Reelbox ${config.version}` + (config.build ? ` · build ${config.build}` : '');
+      $('setVersion').textContent = `Reelbox ${config.version}` + (config.build ? ` · build ${config.build}` : '');
     }
     placeVersion();
     tickClock();

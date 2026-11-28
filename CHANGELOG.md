@@ -3,6 +3,10 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.2.1 — 2026-11-27
+
+- Version number moved to the top-right corner (it could end up under the timeline on some desktop screens); also shown at the bottom of Settings
+
 ## 1.2.0 — 2026-11-27
 
 - Details is now a toggle (⋯ → Show/Hide details, the ✕ on the details, or I) that stays open and follows each item

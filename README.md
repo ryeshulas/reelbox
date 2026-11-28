@@ -45,7 +45,7 @@ paths matched and examples of any that didn't, which tells you what the left-han
 `RENDER_GID` in `.env` (`stat -c %g /dev/dri/renderD128`). Reelbox then converts videos with Quick Sync, and falls
 back to software automatically if that fails. The startup log shows `vaapi yes` when it's active.
 
-**Versions.** The app version (from `package.json`) shows under the toolbar; hover it to see the exact build.
+**Versions.** The app version (from `package.json`) shows in the top-right corner and at the bottom of Settings; hover it to see the exact build.
 Each release is also published as `ghcr.io/ryeshulas/reelbox:<version>` (e.g. `:1.0.0`) if you want to pin one.
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
