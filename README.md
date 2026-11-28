@@ -66,6 +66,9 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Restart the current video (or image timer) | ↺ | R | |
 | Next / previous | | → ↓ / ← ↑ | Swipe up / down or left / right (finger or mouse drag), mouse wheel |
 | Choose a folder to play | ☰ | L | |
+| Rotate 90° clockwise | ⟳ | T | |
+| Download the current file | ⤓ | D | |
+| Save the paused video frame as a JPEG | 📷 | C | |
 | Skip to the next random folder | 📁⏭ | G or Shift+→ | |
 | Wait 0.5 s less / more | − / + | - / + | |
 | Pause auto-advance (stay on this item) | Auto | A | |
@@ -93,8 +96,14 @@ or double-click/tap). Moving to another item always resets the zoom.
 
 **Toolbar.** The toolbar on the right is always visible. Next, previous and pause are done by tapping,
 swiping or the mouse wheel rather than buttons. The ☰ button lists every folder in the current mode (public, or
-private once unlocked) with how many items each holds. Pick one to start it from the beginning in date order;
+private once unlocked) as a tree that starts collapsed; ▸ expands a folder, and an orange dot marks the
+collapsed folder that contains what's playing now. Pick one to start it from the beginning in date order;
 random folders follow when it finishes. Type in the filter box to narrow a long list.
+
+**Rotate, download, capture.** Rotate turns the current image or video 90° at a time (resets on the next item;
+it only changes the view, not the file). Download saves the original file with its own name. The camera button
+is active while a video is paused and saves that frame as a full-resolution JPEG named after the video and the
+time, e.g. `Beach_0m42.3s.jpg`, with any rotation applied.
 
 The **timeline** along the bottom always shows how far into the current item you are and how long it runs
 (the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange

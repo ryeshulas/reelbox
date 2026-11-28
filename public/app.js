@@ -193,6 +193,7 @@
     while (i >= queue.length) extendQueue();
     $('emptyMsg').hidden = true;
     qi = i; cur = queue[i]; timer = null;
+    rot = 0;
     resetZoom(true);
     const my = ++seq;
     updateInfo();
@@ -400,6 +401,8 @@
   function updateButtons() {
     updateTimeLabel();
     $('btnNextFolder').disabled = playMode !== 'folders';
+    $('btnCapture').disabled = !(cur && cur.t === 'v' && video.paused);
+    $('btnDownload').disabled = $('btnRotate').disabled = !cur;
     let playing;
     if (cur && cur.t === 'v') playing = !video.paused && !(timer && timer.kind === 'after');
     else playing = !hold;
@@ -456,6 +459,9 @@
 
   // ---------- input ----------
   $('btnFolders').onclick = openFolders;
+  $('btnRotate').onclick = rotate;
+  $('btnDownload').onclick = downloadCurrent;
+  $('btnCapture').onclick = captureFrame;
   $('btnReplay').onclick = replay;
   $('btnNextFolder').onclick = nextFolder;
   $('btnSlower').onclick = () => adjustTime(-0.5);
@@ -471,18 +477,66 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
+  // ---------- download / frame capture ----------
+  function saveUrl(href, filename) {
+    const a = document.createElement('a');
+    a.href = href; a.download = filename || '';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function downloadCurrent() {
+    if (!cur) return;
+    const u = mediaUrl(cur);
+    saveUrl(u + (u.includes('?') ? '&' : '?') + 'dl=1');
+    toast('Downloading ' + cur.n.split('/').pop(), 1500);
+  }
+  // Save the paused video frame (at full video resolution, with any rotation applied) as a JPEG
+  function captureFrame() {
+    if (!cur || cur.t !== 'v' || !video.paused || !video.videoWidth) { toast('Pause a video to capture a frame'); return; }
+    const vw = video.videoWidth, vh = video.videoHeight, side = rot % 180 !== 0;
+    const c = document.createElement('canvas');
+    c.width = side ? vh : vw; c.height = side ? vw : vh;
+    const g = c.getContext('2d');
+    g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180);
+    g.drawImage(video, -vw / 2, -vh / 2);
+    const t = video.currentTime, m = Math.floor(t / 60), sec = (t % 60).toFixed(1).padStart(4, '0');
+    const base = cur.n.split('/').pop().replace(/\.[^.]+$/, '');
+    c.toBlob((blob) => {
+      if (!blob) { toast('Could not capture this frame'); return; }
+      const u = URL.createObjectURL(blob);
+      saveUrl(u, `${base}_${m}m${sec}s.jpg`);
+      setTimeout(() => URL.revokeObjectURL(u), 10000);
+      toast('Frame saved', 1200);
+    }, 'image/jpeg', 0.95);
+  }
+
   // ---------- zoom (images and paused videos) ----------
   const stage = $('stage');
   const zoom = { s: 1, x: 0, y: 0 };
   const MAX_ZOOM = 8;
   const zoomable = () => cur && (cur.t === 'i' || video.paused);
   const zoomEl = () => (cur && cur.t === 'v' ? video : image);
+  let rot = 0;   // rotation of the current item in degrees (0/90/180/270)
   function applyZoom(animate) {
     const el = zoomEl(), other = el === video ? image : video;
-    other.style.transform = '';
+    other.style.transform = ''; other.style.width = ''; other.style.height = '';
     el.style.transition = animate ? 'transform .2s ease' : 'none';
-    el.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const side = rot % 180 !== 0;              // 90° / 270°: swap the box so the picture still fits
+    el.style.width = side ? H + 'px' : '';
+    el.style.height = side ? W + 'px' : '';
+    const w = side ? H : W, h = side ? W : H;
+    const t = [];
+    if (zoom.s !== 1) t.push(`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`);
+    if (rot) t.push(`translate(${W / 2}px, ${H / 2}px) rotate(${rot}deg) translate(${-w / 2}px, ${-h / 2}px)`);
+    el.style.transform = t.join(' ');
     document.body.classList.toggle('zoomed', zoom.s > 1);
+  }
+  function rotate() {
+    if (!cur) return;
+    rot = (rot + 90) % 360;
+    zoom.s = 1; zoom.x = 0; zoom.y = 0;
+    applyZoom(false);
+    toast(rot ? `Rotated ${rot}°` : 'Rotation reset', 1000);
   }
   function clampPan() {
     const W = stage.clientWidth, H = stage.clientHeight;
@@ -501,15 +555,14 @@
   function resetZoom(quiet) {
     if (zoom.s === 1 && !quiet) return;
     zoom.s = 1; zoom.x = 0; zoom.y = 0;
-    image.style.transform = ''; video.style.transform = '';
-    document.body.classList.remove('zoomed');
+    applyZoom(false);
     if (!quiet) showZoomLevel();
   }
   function showZoomLevel() {
     toast(zoom.s === 1 ? 'Zoom reset' : `Zoom ${Math.round(zoom.s * 100)}% — Z to reset`, 1200);
   }
   // keep zoom sensible if the window is resized
-  window.addEventListener('resize', () => { if (zoom.s > 1) { clampPan(); applyZoom(false); } });
+  window.addEventListener('resize', () => { if (zoom.s > 1 || rot) { clampPan(); applyZoom(false); } });
 
   // Pointer handling on the stage: tap = play/pause, double-tap = zoom (or fullscreen when not zoomable),
   // swipe = next/previous, drag while zoomed = pan, two-finger pinch = zoom
@@ -601,6 +654,9 @@
       case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); e.shiftKey ? nextFolder() : next(); break;
       case 'g': case 'G': nextFolder(); break;
       case 'l': case 'L': openFolders(); break;
+      case 't': case 'T': rotate(); break;
+      case 'd': case 'D': downloadCurrent(); break;
+      case 'c': case 'C': captureFrame(); break;
       case 'z': case 'Z': resetZoom(); break;
       case 'Escape': resetZoom(); break;
       case '-': case '_': adjustTime(-0.5); break;
@@ -675,40 +731,75 @@
   }
   function openFolders() {
     $('folderFilter').value = '';
+    openTree = new Set();
     renderFolders();
     $('folderPanel').hidden = false;
   }
   function closeFolders() { $('folderPanel').hidden = true; }
+  let openTree = new Set();   // expanded folder paths (reset each time the panel opens)
   function renderFolders() {
     const ul = $('folderList'); ul.innerHTML = '';
     const counts = new Map();
     items.forEach((it) => counts.set(folderOf(it), (counts.get(folderOf(it)) || 0) + 1));
     const q = $('folderFilter').value.trim().toLowerCase();
-    const folders = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
-      .filter((f) => !q || f.toLowerCase().includes(q));
-    if (!folders.length) {
-      const li = document.createElement('li'); li.className = 'msg';
-      li.textContent = items.length ? 'No folders match.' : 'No media to play yet.'; ul.appendChild(li); return;
-    }
     const curF = cur ? folderOf(cur) : null;
-    folders.forEach((f) => {
+    const msg = (t) => { const li = document.createElement('li'); li.className = 'msg'; li.textContent = t; ul.appendChild(li); };
+    if (!counts.size) { msg('No media to play yet.'); return; }
+    const cmp = (x, y) => x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' });
+
+    function row(node, depth, label) {
       const li = document.createElement('li');
-      const b = document.createElement('button');
-      // indent under the nearest listed parent folder; otherwise show the path from the root
-      let parent = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : null;
-      while (parent && !counts.has(parent)) parent = parent.includes('/') ? parent.slice(0, parent.lastIndexOf('/')) : null;
-      const label = !f ? '(top level)' : q ? f : parent ? f.slice(parent.length + 1) : f;
-      const depth = q || !parent ? 0 : parent.split('/').length;
-      b.style.paddingLeft = (14 + depth * 18) + 'px';
-      const name = document.createElement('span'); name.className = 'fname';
-      name.textContent = label;
-      if (f) name.title = f;
-      const n = document.createElement('span'); n.className = 'fcount'; n.textContent = counts.get(f);
+      if (node.path === curF) li.classList.add('current');
+      else if (curF && curF.startsWith(node.path + '/') && !openTree.has(node.path)) li.classList.add('hasCurrent');
+      const hasKids = node.children && node.children.size > 0;
+      const tog = document.createElement('button'); tog.className = 'tog';
+      tog.style.marginLeft = (6 + depth * 18) + 'px';
+      if (hasKids) {
+        tog.textContent = openTree.has(node.path) ? '▾' : '▸';
+        tog.title = openTree.has(node.path) ? 'Collapse' : 'Expand';
+        tog.onclick = () => { openTree.has(node.path) ? openTree.delete(node.path) : openTree.add(node.path); renderFolders(); };
+      } else tog.disabled = true;
+      const b = document.createElement('button'); b.className = 'pick';
+      const name = document.createElement('span'); name.className = 'fname'; name.textContent = label;
+      name.title = node.path || '(top level)';
+      const n = document.createElement('span'); n.className = 'fcount';
+      n.textContent = node.count ? node.count : '';
+      if (node.total !== undefined && node.total !== node.count) n.title = `${node.count} here, ${node.total} including subfolders`;
       b.append('📁 ', name, n);
-      if (f === curF) li.className = 'current';
-      b.onclick = () => playFolder(f);
-      li.appendChild(b); ul.appendChild(li);
-    });
+      // folders with media play; folders that only hold subfolders expand instead
+      b.onclick = () => node.count ? playFolder(node.path)
+        : (hasKids && (openTree.has(node.path) ? openTree.delete(node.path) : openTree.add(node.path), renderFolders()));
+      if (!node.count) b.classList.add('empty');
+      li.append(tog, b); ul.appendChild(li);
+    }
+
+    if (q) {   // filtering: flat list of matching folders that have media
+      const hits = [...counts.keys()].filter((f) => f && f.toLowerCase().includes(q)).sort(cmp);
+      if (!hits.length) { msg('No folders match.'); return; }
+      hits.forEach((f) => row({ path: f, count: counts.get(f) }, 0, f));
+      return;
+    }
+
+    // build the tree, including in-between folders that hold no media themselves
+    const root = { path: '', count: counts.get('') || 0, children: new Map() };
+    for (const [f, c] of counts) {
+      if (!f) continue;
+      let node = root, acc = '';
+      for (const part of f.split('/')) {
+        acc = acc ? `${acc}/${part}` : part;
+        if (!node.children.has(part)) node.children.set(part, { path: acc, name: part, count: 0, children: new Map() });
+        node = node.children.get(part);
+      }
+      node.count = c;
+    }
+    (function total(n) { n.total = n.count; for (const k of n.children.values()) n.total += total(k); return n.total; })(root);
+    if (root.count) row({ path: '', count: root.count, total: root.count }, 0, '(top level)');
+    (function walk(node, depth) {
+      [...node.children.values()].sort((x, y) => cmp(x.name, y.name)).forEach((k) => {
+        row(k, depth, k.name);
+        if (openTree.has(k.path)) walk(k, depth + 1);
+      });
+    })(root, 0);
   }
   $('folderFilter').addEventListener('input', renderFolders);
   $('btnCloseFolders').onclick = closeFolders;

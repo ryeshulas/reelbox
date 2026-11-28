@@ -139,7 +139,7 @@ body.idle { cursor: none; }
 }
 /* too short for one column (e.g. phone held sideways): wrap into two columns */
 @media (max-height: 560px) {
-  #controls { display: grid; grid-auto-flow: column; grid-template-rows: repeat(6, auto); column-gap: 4px; justify-items: center; align-items: center; }
+  #controls { display: grid; grid-auto-flow: column; grid-template-rows: repeat(8, auto); column-gap: 4px; justify-items: center; align-items: center; }
   #controls .sep { display: none; }
   #info { right: 100px; }
 }
@@ -153,10 +153,15 @@ body.idle #info { opacity: 0; }
 .folderSearch { padding: 12px 20px; border-bottom: 1px solid #222; }
 #folderFilter { width: 100%; background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 8px; padding: 9px 12px; font: inherit; }
 #folderList { list-style: none; margin: 0; padding: 6px 0 20px; }
-#folderList button { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: 0; text-align: left; padding: 10px 20px 10px 14px; }
-#folderList button:hover { background: #222; }
+#folderList li { display: flex; align-items: stretch; }
+#folderList .tog { flex: none; width: 26px; background: none; border: 0; padding: 0; font-size: 13px; opacity: .7; }
+#folderList .tog:disabled { visibility: hidden; }
+#folderList .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: none; border: 0; text-align: left; padding: 10px 20px 10px 4px; }
+#folderList .pick.empty .fname { opacity: .7; }
+#folderList li:hover { background: #222; }
 #folderList .fname { flex: 1; overflow-wrap: anywhere; }
 #folderList .fcount { font-size: 12px; opacity: .5; font-variant-numeric: tabular-nums; }
-#folderList li.current button { background: #262626; }
+#folderList li.current { background: #262626; }
 #folderList li.current .fname::after { content: "  ▶ playing"; font-size: 12px; color: #ffaa00; }
 #folderList li.msg { padding: 12px 20px; opacity: .6; }
+#folderList li.hasCurrent .fname::after { content: "  ●"; font-size: 11px; color: #ffaa00; }

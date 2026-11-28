@@ -233,14 +233,14 @@ async function scan() {
 }
 
 // ---------- file streaming ----------
-async function serveFile(req, res, abs, type, cache) {
+async function serveFile(req, res, abs, type, cache, extra = {}) {
   let st;
   try { st = await fsp.stat(abs); } catch { res.writeHead(404); return res.end('Not found'); }
   if (!st.isFile()) { res.writeHead(404); return res.end('Not found'); }
   const size = st.size;
   const headers = {
     'Content-Type': type, 'Accept-Ranges': 'bytes',
-    'Last-Modified': st.mtime.toUTCString(), 'Cache-Control': cache,
+    'Last-Modified': st.mtime.toUTCString(), 'Cache-Control': cache, ...extra,
   };
   const range = req.headers.range;
   if (range) {
@@ -333,7 +333,12 @@ async function handle(req, res) {
     const ext = path.extname(abs).toLowerCase();
     const type = VIDEO_TYPES[ext] || IMAGE_TYPES[ext];
     if (!type) { res.writeHead(415); return res.end('Unsupported type'); }
-    return serveFile(req, res, abs, type, d.rootKey === 'private' ? 'no-store' : 'private, max-age=3600');
+    const extra = {};
+    if (url.searchParams.has('dl')) {   // download: save with the original file name
+      const name = path.basename(abs);
+      extra['Content-Disposition'] = `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+    }
+    return serveFile(req, res, abs, type, d.rootKey === 'private' ? 'no-store' : 'private, max-age=3600', extra);
   }
 
   // --- PIN-protected endpoints ---
