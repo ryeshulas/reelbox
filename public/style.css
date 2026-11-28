@@ -39,7 +39,7 @@ body.noinfo #info { display: none; }
 #timeline.countdown #tTotal { color: #ffaa00; }
 #emptyMsg { position: absolute; opacity: .6; padding: 20px; text-align: center; }
 
-#controls { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+#controls { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; align-items: center; width: max-content; max-width: calc(100vw - 12px);
   background: transparent; padding: 6px 10px; border-radius: 999px; transition: opacity .3s; }
 #controls button { background: none; border: 0; padding: 8px; border-radius: 999px; display: flex; align-items: center; gap: 4px; }
 #controls button:hover { background: rgba(255,255,255,.15); }
@@ -123,3 +123,21 @@ body.idle { cursor: none; }
 .pinBtns { display: flex; gap: 10px; justify-content: center; }
 .pinBtns .primary { padding: 8px 26px; font-size: 15px; }
 .panel .note { margin: -4px 0 10px; font-size: 13px; opacity: .55; }
+
+#controls button:disabled { opacity: .35; cursor: default; background: none; }
+#timeAdj { display: flex; align-items: center; }
+#timeAdj button { padding: 8px 6px; }
+#timeAdj svg { width: 20px; height: 20px; }
+#timeVal { min-width: 38px; text-align: center; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.5); }
+#timeVal.changed { color: #ffaa00; }
+.picker .list li.hidden .open { opacity: .45; text-decoration: line-through; }
+@media (max-width: 520px) {
+  #controls .sep { display: none; }
+  #timeAdj button { padding: 7px 3px; }
+  #timeVal { min-width: 32px; font-size: 13px; }
+  #controls #btnFull { display: none; }
+  #controls button { padding: 6px; }
+  #controls svg { width: 21px; height: 21px; }
+  #info { bottom: 136px; }
+}

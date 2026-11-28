@@ -18,7 +18,11 @@
   let seq = 0;             // guards stale async callbacks
   let started = false;
   let playMode = 'folders';   // 'folders' (one random folder at a time, by date) | 'shuffle'
-  let folderBag = [];          // folders not yet played this round
+  let folderBag = [];
+  // −/+ adjustments on top of the Settings defaults (this page session only)
+  let imageAdj = 0, videoAdj = 0;
+  const imageSecs = () => Math.max(1, config.imageDuration + imageAdj);
+  const videoSecs = () => Math.max(0, (Number(config.videoDelay) || 0) + videoAdj);          // folders not yet played this round
   let autoMuted = false;   // muted only because the browser blocked sound before any interaction
   let muted = false;
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
@@ -213,7 +217,7 @@
     } else {
       stopVideo(); video.hidden = true;
       image.hidden = false;
-      image.onload = () => { if (my === seq) startTimer('image', config.imageDuration); };
+      image.onload = () => { if (my === seq) startTimer('image', imageSecs()); };
       image.onerror = () => { if (my === seq) skipBroken(); };
       image.src = mediaUrl(cur);
     }
@@ -236,6 +240,45 @@
   }
 
   function next() { if (items.length) show(qi + 1); }
+
+  // Skip the rest of this folder and jump to another random folder
+  function nextFolder() {
+    if (!items.length || playMode !== 'folders') return;
+    const here = cur ? folderOf(cur) : null;
+    queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
+    folderBag = folderBag.filter((f) => f !== here);
+    extendQueue();
+    show(qi + 1);
+    flash('⏭');
+  }
+
+  // −/+ : change the wait for what is showing now (image display time, or the pause after a video)
+  function adjustTime(delta) {
+    const isVideo = cur && cur.t === 'v';
+    if (isVideo) {
+      const before = videoSecs();
+      videoAdj = Math.round((videoAdj + delta) * 2) / 2;
+      const after = videoSecs();
+      if (timer && timer.kind === 'after') { timer.total += (after - before) * 1000; timer.remaining += (after - before) * 1000; }
+    } else {
+      const before = imageSecs();
+      imageAdj = Math.round((imageAdj + delta) * 2) / 2;
+      const after = imageSecs();
+      if (timer && timer.kind === 'image') { timer.total += (after - before) * 1000; timer.remaining += (after - before) * 1000; }
+    }
+    if (timer && timer.remaining <= 0) timer.remaining = 1;
+    updateTimeLabel();
+  }
+  function updateTimeLabel() {
+    const isVideo = cur && cur.t === 'v';
+    const v = isVideo ? videoSecs() : imageSecs();
+    const adj = isVideo ? videoAdj : imageAdj;
+    $('timeVal').textContent = (v % 1 ? v.toFixed(1) : v) + 's';
+    $('timeVal').classList.toggle('changed', adj !== 0);
+    $('timeAdj').title = isVideo
+      ? `Wait after videos: ${v}s (default ${config.videoDelay}s) — − / + to change`
+      : `Image display time: ${v}s (default ${config.imageDuration}s) — − / + to change`;
+  }
   function prev() {
     if (qi > 0) show(qi - 1);
     else { replay(); toast('Start of history'); }
@@ -278,7 +321,7 @@
 
   video.addEventListener('ended', () => {
     if (hold) return;
-    const d = Number(config.videoDelay) || 0;
+    const d = videoSecs();
     if (d <= 0) next(); else startTimer('after', d);
     updateButtons();
   });
@@ -300,7 +343,7 @@
       const d = video.duration;
       return { elapsed: video.currentTime || 0, total: Number.isFinite(d) ? d : 0, frac: d ? video.currentTime / d : 0, countdown: false };
     }
-    const total = (timer ? timer.total : config.imageDuration * 1000) / 1000;
+    const total = (timer ? timer.total : imageSecs() * 1000) / 1000;
     const elapsed = timer ? (timer.total - timer.remaining) / 1000 : 0;
     return { elapsed, total, frac: total ? elapsed / total : 0, countdown: false };
   }
@@ -354,6 +397,8 @@
   const SOUND_PATH = 'M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z';
   const MUTE_PATH = 'M4 9v6h4l5 5V4L8 9zm12.6-1.4L15.2 9l2.6 3-2.6 3 1.4 1.4 2.6-3 2.6 3 1.4-1.4-2.6-3 2.6-3-1.4-1.4-2.6 3z';
   function updateButtons() {
+    updateTimeLabel();
+    $('btnNextFolder').disabled = playMode !== 'folders';
     let playing;
     if (cur && cur.t === 'v') playing = !video.paused && !(timer && timer.kind === 'after');
     else playing = !hold;
@@ -414,6 +459,9 @@
   $('btnNext').onclick = next;
   $('btnPlay').onclick = togglePlay;
   $('btnReplay').onclick = replay;
+  $('btnNextFolder').onclick = nextFolder;
+  $('btnSlower').onclick = () => adjustTime(-0.5);
+  $('btnFaster').onclick = () => adjustTime(0.5);
   $('btnHold').onclick = () => { setHold(!hold); toast(hold ? 'Auto-advance paused' : 'Auto-advance on', 1200); };
   $('btnMute').onclick = () => setMuted(!muted);
   $('btnMode').onclick = () => setPlayMode(playMode === 'folders' ? 'shuffle' : 'folders');
@@ -453,7 +501,10 @@
     switch (e.key) {
       case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
       case 'r': case 'R': case '0': replay(); break;
-      case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); next(); break;
+      case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); e.shiftKey ? nextFolder() : next(); break;
+      case 'g': case 'G': nextFolder(); break;
+      case '-': case '_': adjustTime(-0.5); break;
+      case '=': case '+': adjustTime(0.5); break;
       case 'ArrowLeft': case 'ArrowUp': case 'p': case 'P': e.preventDefault(); prev(); break;
       case 'a': case 'A': $('btnHold').click(); break;
       case 'm': case 'M': setMuted(!muted); break;
@@ -514,7 +565,7 @@
 
   // ---------- settings panel ----------
   let draft = null, draftSources = '';
-  const sourcesOf = (s) => JSON.stringify([s.publicFolders, s.privateFolders, s.privateIncludesPublic, s.includeSubfolders, s.includeVideos, s.includeImages]);
+  const sourcesOf = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
   async function openSettings() {
     if (!authToken) {
       const t = await askPin('Enter PIN for settings');
@@ -528,7 +579,6 @@
       toast('Could not load settings: ' + e.message); return;
     }
     draft = s; draftSources = sourcesOf(s);
-    $('setSubfolders').checked = s.includeSubfolders;
     $('setVideoDelay').value = s.videoDelay;
     $('setImageDuration').value = s.imageDuration;
     $('setVideos').checked = s.includeVideos;
@@ -547,25 +597,25 @@
   $('btnCloseSettings').onclick = closeSettings;
   $('settings').addEventListener('pointerdown', (e) => { if (e.target.id === 'settings') closeSettings(); });
 
-  // Folder picker (one per root)
+  // Folder picker (one per root): choose folders to HIDE; everything else under the root plays
   function initPicker(el) {
     const root = el.dataset.root;
-    const key = root === 'private' ? 'privateFolders' : 'publicFolders';
+    const key = root === 'private' ? 'privateExcluded' : 'publicExcluded';
     el.innerHTML = '<ul class="selected"></ul><div class="browser"><div class="crumb"></div><ul class="list"></ul></div>';
     const selUl = el.querySelector('.selected'), crumb = el.querySelector('.crumb'), list = el.querySelector('.list');
     let here = '';
-    const label = (f) => f === '' ? `Entire ${root} root` : '/' + f;
+    const hiddenBy = (p) => draft[key].find((x) => p === x || p.startsWith(x + '/'));
 
     function renderSelected() {
       selUl.innerHTML = '';
       if (!draft[key].length) {
         const li = document.createElement('li'); li.className = 'empty';
-        li.textContent = 'None selected — add folders below.'; selUl.appendChild(li); return;
+        li.textContent = 'No hidden folders — everything under this root plays.'; selUl.appendChild(li); return;
       }
-      draft[key].forEach((f) => {
+      draft[key].slice().sort().forEach((f) => {
         const li = document.createElement('li');
-        const s = document.createElement('span'); s.textContent = label(f);
-        const b = document.createElement('button'); b.textContent = '✕'; b.title = 'Remove';
+        const s = document.createElement('span'); s.textContent = '🚫 /' + f;
+        const b = document.createElement('button'); b.textContent = 'Show'; b.title = 'Stop hiding this folder';
         b.onclick = () => { draft[key] = draft[key].filter((x) => x !== f); renderSelected(); browse(here); };
         li.append(s, b); selUl.appendChild(li);
       });
@@ -588,33 +638,38 @@
       parts.forEach((part, i) => { crumb.append(' / '); crumb.appendChild(mk(part, parts.slice(0, i + 1).join('/'))); });
 
       list.innerHTML = '';
-      const row = (txt, target, cls, canOpen) => {
-        const li = document.createElement('li'); if (cls) li.className = cls;
-        const o = document.createElement('button'); o.className = 'open'; o.textContent = txt;
-        if (canOpen) o.onclick = () => browse(target);
-        const a = document.createElement('button'); a.className = 'add';
-        const added = draft[key].includes(target);
-        a.textContent = added ? '✓ Added' : '+ Add'; a.disabled = added;
-        a.onclick = () => { draft[key].push(target); renderSelected(); browse(here); };
-        li.append(o, a); list.appendChild(li);
-      };
-      row(p ? 'This folder' : `Entire ${root} root`, p, 'here', false);
       if (data.parent !== null) {
         const li = document.createElement('li');
         const o = document.createElement('button'); o.className = 'open'; o.textContent = '⬑ Up';
         o.onclick = () => browse(data.parent); li.appendChild(o); list.appendChild(li);
       }
-      data.dirs.forEach((d) => row('📁 ' + d.name, d.path, '', true));
+      data.dirs.forEach((d) => {
+        const li = document.createElement('li');
+        const by = hiddenBy(d.path);
+        if (by) li.className = 'hidden';
+        const o = document.createElement('button'); o.className = 'open'; o.textContent = '📁 ' + d.name;
+        o.onclick = () => browse(d.path);
+        const a = document.createElement('button'); a.className = 'add';
+        if (by === d.path) {
+          a.textContent = '🚫 Hidden'; a.title = 'Click to show again';
+          a.onclick = () => { draft[key] = draft[key].filter((x) => x !== d.path); renderSelected(); browse(here); };
+        } else if (by) {
+          a.textContent = 'Hidden (parent)'; a.disabled = true;
+        } else {
+          a.textContent = 'Hide'; a.title = 'Don\'t play this folder or its subfolders';
+          a.onclick = () => { draft[key] = draft[key].filter((x) => !x.startsWith(d.path + '/')).concat(d.path); renderSelected(); browse(here); };
+        }
+        li.append(o, a); list.appendChild(li);
+      });
       if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders'; list.appendChild(li); }
     }
     renderSelected();
-    browse(draft[key][0] ? draft[key][0].split('/').slice(0, -1).join('/') : '');
+    browse('');
   }
 
   $('btnSave').onclick = async () => {
     const body = {
       ...draft,
-      includeSubfolders: $('setSubfolders').checked,
       videoDelay: parseFloat($('setVideoDelay').value),
       imageDuration: parseFloat($('setImageDuration').value),
       includeVideos: $('setVideos').checked,
@@ -630,6 +685,7 @@
     const orderChanged = config.folderOrder !== saved.folderOrder;
     config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo, folderOrder: saved.folderOrder };
     if (orderChanged) { rebuildAhead(); updateInfo(); }
+    imageAdj = 0; videoAdj = 0; updateTimeLabel();
     applyDisplay();
     await closeSettings();
     if (sourcesOf(saved) === draftSources) { toast('Saved', 1200); return; }

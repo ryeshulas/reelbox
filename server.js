@@ -43,10 +43,9 @@ const SCOPES = { public: 'pub', private: 'prv' };       // root key -> id prefix
 const PREFIX_ROOT = { pub: 'public', prv: 'private' };
 
 const DEFAULT_SETTINGS = {
-  publicFolders: [],          // relative to PUBLIC_ROOT ('' = the whole root)
-  privateFolders: [],         // relative to PRIVATE_ROOT
+  publicExcluded: [],         // folders under PUBLIC_ROOT not to play (everything else plays)
+  privateExcluded: [],        // folders under PRIVATE_ROOT not to play
   privateIncludesPublic: false,
-  includeSubfolders: true,
   includeVideos: true,
   includeImages: true,
   videoDelay: 2,              // seconds to wait after a video ends
@@ -140,9 +139,9 @@ function cleanFolders(list, rootKey) {
 }
 function sanitizeSettings(input, base) {
   const s = { ...base };
-  if (Array.isArray(input.publicFolders)) s.publicFolders = cleanFolders(input.publicFolders, 'public');
-  if (Array.isArray(input.privateFolders)) s.privateFolders = cleanFolders(input.privateFolders, 'private');
-  for (const k of ['includeSubfolders', 'includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic']) {
+  if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
+  if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
+  for (const k of ['includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   if ('videoDelay' in input) s.videoDelay = clampNum(input.videoDelay, 0, 3600, base.videoDelay);
@@ -151,7 +150,7 @@ function sanitizeSettings(input, base) {
   if (input.folderOrder === 'oldest' || input.folderOrder === 'newest') s.folderOrder = input.folderOrder;
   return s;
 }
-const sourceKey = (s) => JSON.stringify([s.publicFolders, s.privateFolders, s.includeSubfolders, s.includeVideos, s.includeImages]);
+const sourceKey = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.includeVideos, s.includeImages]);
 
 async function loadSettings() {
   try {
@@ -178,9 +177,10 @@ async function scan() {
   if (library.scanning) { scanQueued = true; return; }
   library.scanning = true; library.error = null;
   const started = Date.now();
-  const { includeSubfolders, includeVideos, includeImages } = settings;
+  const { includeVideos, includeImages } = settings;
 
-  async function scanRoot(rootKey, folders) {
+  async function scanRoot(rootKey, excluded) {
+    const skip = new Set(excluded);
     const root = ROOTS[rootKey], prefix = SCOPES[rootKey];
     const found = new Map();
     async function walk(dir, depth) {
@@ -196,7 +196,7 @@ async function scan() {
           try { const st = await fsp.stat(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
         }
         if (isDir) {
-          if (includeSubfolders && !SKIP_DIRS.has(ent.name) && depth < 40) subdirs.push(full);
+          if (!SKIP_DIRS.has(ent.name) && depth < 40 && !skip.has(toRel(root, full))) subdirs.push(full);
         } else if (isFile) {
           const ext = path.extname(ent.name).toLowerCase();
           const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
@@ -214,16 +214,13 @@ async function scan() {
       }));
       for (const d of subdirs) await walk(d, depth + 1);
     }
-    for (const f of folders) {
-      const abs = resolveIn(rootKey, f);
-      if (abs) await walk(abs, 0);
-    }
+    try { await fsp.access(root); await walk(root, 0); } catch { /* root not mounted */ }
     return [...found.values()];
   }
 
   try {
-    library.public = await scanRoot('public', settings.publicFolders);
-    library.private = await scanRoot('private', settings.privateFolders);
+    library.public = await scanRoot('public', settings.publicExcluded);
+    library.private = await scanRoot('private', settings.privateExcluded);
     library.version += 1;
     library.scannedAt = new Date().toISOString();
     log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${((Date.now() - started) / 1000).toFixed(1)}s`);

@@ -26,6 +26,13 @@
     <button id="btnPlay" title="Play / pause (Space)"><svg viewBox="0 0 24 24" id="icoPlay"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg></button>
     <button id="btnReplay" title="Restart current (R)"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button>
     <button id="btnNext" title="Next (→)"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+    <button id="btnNextFolder" title="Next random folder (G or Shift+→)"><svg viewBox="0 0 24 24"><path d="M2 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1h-2V9H4v9h7v2H4a2 2 0 0 1-2-2z"/><path d="M13 12v8l6-4zM19 12h2v8h-2z"/></svg></button>
+    <span class="sep"></span>
+    <span id="timeAdj">
+      <button id="btnSlower" title="0.5 s less (−)"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button>
+      <span id="timeVal">8s</span>
+      <button id="btnFaster" title="0.5 s more (+)"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+    </span>
     <span class="sep"></span>
     <button id="btnHold" title="Pause / resume auto-advance (A)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.8-4.3L14 10h6V4l-2.4 2.4A8 8 0 0 0 12 4z"/></svg><span class="lbl">Auto</span></button>
     <button id="btnMode" title="Play order (O)"><svg viewBox="0 0 24 24" id="icoMode"></svg></button>
@@ -69,26 +76,26 @@
 
       <section>
         <h3>Public folders</h3>
-        <p class="note">Played by default, no PIN needed.</p>
+        <p class="note">Everything under the public root plays by default, no PIN needed. Hide any folders you don't want played.</p>
         <div class="picker" data-root="public"></div>
       </section>
 
       <section>
         <h3>Private folders</h3>
-        <p class="note">Only played after the PIN is entered.</p>
+        <p class="note">Everything under the private root plays after the PIN is entered. Hide any folders you don't want played.</p>
         <div class="picker" data-root="private"></div>
         <label class="row"><input type="checkbox" id="setPrivateIncludesPublic"> Private mode also plays public folders</label>
       </section>
 
       <section>
         <h3>Scanning</h3>
-        <label class="row"><input type="checkbox" id="setSubfolders"> Include subfolders</label>
         <label class="row"><input type="checkbox" id="setVideos"> Play videos</label>
         <label class="row"><input type="checkbox" id="setImages"> Show images</label>
       </section>
 
       <section>
         <h3>Timing</h3>
+        <p class="note">Defaults. The − / + buttons in the toolbar adjust these for the current session.</p>
         <label class="row num">Seconds to wait after a video ends
           <input type="number" id="setVideoDelay" min="0" max="3600" step="0.5"></label>
         <label class="row num">Seconds to show each image

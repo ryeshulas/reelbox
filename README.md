@@ -21,7 +21,7 @@ GitHub Actions builds the image on every push to `main` and publishes it to
    - `CONFIG_PATH`: NAS folder for Reelbox's settings (must be writable by `PUID`/`PGID`)
    - `PORT` (default `8788`), `PUID`/`PGID` (a user that can read the media; run `id <username>` on the NAS)
 2. `sudo docker compose up -d`
-3. Open `http://<host>:8788`, click the ⚙ button, enter the PIN, and pick the folders to play under each root.
+3. Open `http://<host>:8788`. Everything under the public root plays right away. To leave folders out, click ⚙, enter the PIN, and mark them **Hide**.
 
 To update: `sudo docker compose pull && sudo docker compose up -d` (or pull/redeploy in Dockhand).
 Tagging a release (`git tag v1.1.0 && git push --tags`) also publishes `:1.1.0` and `:1.1` tags if you'd rather pin a version.
@@ -33,8 +33,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 
 ## Public and private media
 
-- **Public** folders (under `PUBLIC_MEDIA_PATH`) play by default to anyone who opens the page.
-- **Private** folders (under `PRIVATE_MEDIA_PATH`) only play after the PIN is entered. The control bar has a blank,
+- Everything under the **public** root (`PUBLIC_MEDIA_PATH`) plays by default to anyone who opens the page, except folders you mark **Hide** in Settings (a hidden folder's subfolders are hidden too).
+- Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The control bar has a blank,
   unlabeled spot at its far right end. Click it to get the PIN prompt, and click it again to lock and go back to public.
   You can choose whether private mode also mixes in the public folders.
 - The **Settings** panel also needs the PIN every time it's opened (unless you're already in private mode).
@@ -65,6 +65,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Pause / resume the video | ▶/❚❚ | Space or K | Tap / click the screen |
 | Restart the current video (or image timer) | ↺ | R | |
 | Next / previous | ⏭ / ⏮ | → ↓ / ← ↑ | Swipe up / down (or left/right), mouse wheel |
+| Skip to the next random folder | 📁⏭ | G or Shift+→ | |
+| Wait 0.5 s less / more | − / + | - / + | |
 | Pause auto-advance (stay on this item) | Auto | A | |
 | Folder-by-folder ↔ random order | 📁 / 🔀 | O | |
 | Mute / unmute | 🔊 | M | |
@@ -77,6 +79,11 @@ another random folder, and every folder plays once before any repeats. Each subf
 folder. The info line shows the folder and position, e.g. `Vacation 2024 · 3 of 27`. The folder/shuffle
 button (or **O**) switches to fully random order across everything and back. Each page load starts in
 folder mode. Private mode uses the same rules.
+
+**Timing.** Settings holds the default image display time and the pause after each video. The − / + buttons
+in the toolbar change the one that applies to what's on screen (image time while an image shows, the pause after a
+video while a video plays) in 0.5 s steps, for this browser session. The value turns orange while it differs from
+the default, and it resets on page reload or when you save new defaults.
 
 The **timeline** along the bottom always shows how far into the current item you are and how long it runs
 (the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange
