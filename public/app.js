@@ -403,7 +403,6 @@
     let playing;
     if (cur && cur.t === 'v') playing = !video.paused && !(timer && timer.kind === 'after');
     else playing = !hold;
-    $('icoPlay').innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
     $('icoMute').innerHTML = `<path d="${muted || autoMuted ? MUTE_PATH : SOUND_PATH}"/>`;
     $('btnHold').classList.toggle('off', hold);
     $('icoMode').innerHTML = playMode === 'shuffle' ? SHUFFLE_ICON : FOLDER_ICON;
@@ -433,7 +432,7 @@
     document.body.classList.remove('idle');
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
-      if (!$('settings').hidden || !$('pinModal').hidden || document.body.classList.contains('paused')) return wake();
+      if (!$('settings').hidden || !$('pinModal').hidden || !$('folderPanel').hidden || document.body.classList.contains('paused')) return wake();
       document.body.classList.add('idle');
     }, 3000);
   }
@@ -456,9 +455,7 @@
   document.addEventListener('keydown', unlockSound, true);
 
   // ---------- input ----------
-  $('btnPrev').onclick = prev;
-  $('btnNext').onclick = next;
-  $('btnPlay').onclick = togglePlay;
+  $('btnFolders').onclick = openFolders;
   $('btnReplay').onclick = replay;
   $('btnNextFolder').onclick = nextFolder;
   $('btnSlower').onclick = () => adjustTime(-0.5);
@@ -595,6 +592,7 @@
   document.addEventListener('keydown', (e) => {
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
+    if (!$('folderPanel').hidden) { if (e.key === 'Escape') closeFolders(); return; }
     if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key) {
@@ -602,6 +600,7 @@
       case 'r': case 'R': case '0': replay(); break;
       case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); e.shiftKey ? nextFolder() : next(); break;
       case 'g': case 'G': nextFolder(); break;
+      case 'l': case 'L': openFolders(); break;
       case 'z': case 'Z': resetZoom(); break;
       case 'Escape': resetZoom(); break;
       case '-': case '_': adjustTime(-0.5); break;
@@ -663,6 +662,57 @@
     $('libStatus').textContent = txt;
   }
 
+
+  // ---------- folder chooser ----------
+  // Start playing a chosen folder from its first item (date order); random folders follow afterwards
+  function playFolder(f) {
+    playMode = 'folders';
+    queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
+    queue = queue.concat(itemsInFolder(f));
+    folderBag = folderBag.filter((x) => x !== f);
+    closeFolders();
+    show(qi + 1);
+  }
+  function openFolders() {
+    $('folderFilter').value = '';
+    renderFolders();
+    $('folderPanel').hidden = false;
+  }
+  function closeFolders() { $('folderPanel').hidden = true; }
+  function renderFolders() {
+    const ul = $('folderList'); ul.innerHTML = '';
+    const counts = new Map();
+    items.forEach((it) => counts.set(folderOf(it), (counts.get(folderOf(it)) || 0) + 1));
+    const q = $('folderFilter').value.trim().toLowerCase();
+    const folders = [...counts.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+      .filter((f) => !q || f.toLowerCase().includes(q));
+    if (!folders.length) {
+      const li = document.createElement('li'); li.className = 'msg';
+      li.textContent = items.length ? 'No folders match.' : 'No media to play yet.'; ul.appendChild(li); return;
+    }
+    const curF = cur ? folderOf(cur) : null;
+    folders.forEach((f) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      // indent under the nearest listed parent folder; otherwise show the path from the root
+      let parent = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : null;
+      while (parent && !counts.has(parent)) parent = parent.includes('/') ? parent.slice(0, parent.lastIndexOf('/')) : null;
+      const label = !f ? '(top level)' : q ? f : parent ? f.slice(parent.length + 1) : f;
+      const depth = q || !parent ? 0 : parent.split('/').length;
+      b.style.paddingLeft = (14 + depth * 18) + 'px';
+      const name = document.createElement('span'); name.className = 'fname';
+      name.textContent = label;
+      if (f) name.title = f;
+      const n = document.createElement('span'); n.className = 'fcount'; n.textContent = counts.get(f);
+      b.append('📁 ', name, n);
+      if (f === curF) li.className = 'current';
+      b.onclick = () => playFolder(f);
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  $('folderFilter').addEventListener('input', renderFolders);
+  $('btnCloseFolders').onclick = closeFolders;
+  $('folderPanel').addEventListener('pointerdown', (e) => { if (e.target.id === 'folderPanel') closeFolders(); });
 
   // ---------- settings panel ----------
   let draft = null, draftSources = '';

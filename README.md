@@ -62,9 +62,10 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 
 | Action | Button | Keyboard | Touch / mouse |
 |---|---|---|---|
-| Pause / resume the video | ▶/❚❚ | Space or K | Tap / click the screen |
+| Pause / resume | | Space or K | Tap / click the screen |
 | Restart the current video (or image timer) | ↺ | R | |
-| Next / previous | ⏭ / ⏮ | → ↓ / ← ↑ | Swipe up / down (or left/right), mouse wheel |
+| Next / previous | | → ↓ / ← ↑ | Swipe up / down or left / right (finger or mouse drag), mouse wheel |
+| Choose a folder to play | ☰ | L | |
 | Skip to the next random folder | 📁⏭ | G or Shift+→ | |
 | Wait 0.5 s less / more | − / + | - / + | |
 | Pause auto-advance (stay on this item) | Auto | A | |
@@ -89,6 +90,11 @@ the default, and it resets on page reload or when you save new defaults.
 **Zoom.** Images and paused videos can be zoomed up to 800%. While zoomed, the mouse wheel keeps zooming,
 dragging moves around, swipes don't change items, and auto-advance waits until you zoom back out (Z, Esc,
 or double-click/tap). Moving to another item always resets the zoom.
+
+**Toolbar.** The toolbar on the right is always visible. Next, previous and pause are done by tapping,
+swiping or the mouse wheel rather than buttons. The ☰ button lists every folder in the current mode (public, or
+private once unlocked) with how many items each holds. Pick one to start it from the beginning in date order;
+random folders follow when it finishes. Type in the filter box to narrow a long list.
 
 The **timeline** along the bottom always shows how far into the current item you are and how long it runs
 (the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange

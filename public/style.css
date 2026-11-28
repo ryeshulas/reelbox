@@ -41,7 +41,6 @@ body.noinfo #info { display: none; }
 
 #btnHold.off { color: #ffaa00; }
 #btnHold.off .lbl::after { content: " off"; }
-body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
 body.idle { cursor: none; }
 
 #toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); background: rgba(30,30,30,.92);
@@ -126,7 +125,6 @@ body.idle { cursor: none; }
   text-shadow: 0 1px 2px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.5); line-height: 1.2; }
 #timeVal.changed { color: #ffaa00; }
 #secretZone { display: block; width: 42px; height: 36px; cursor: default; }
-body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
 
 /* phones / small windows: smaller buttons */
 @media (max-width: 520px), (max-height: 720px) {
@@ -148,3 +146,17 @@ body.idle #controls, body.idle #info { opacity: 0; pointer-events: none; }
 
 body.zoomed #stage { cursor: grab; }
 body.zoomed #stage:active { cursor: grabbing; }
+
+body.idle #info { opacity: 0; }
+#folderPanel { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; justify-content: flex-end; }
+#folderPanel[hidden] { display: none; }
+.folderSearch { padding: 12px 20px; border-bottom: 1px solid #222; }
+#folderFilter { width: 100%; background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 8px; padding: 9px 12px; font: inherit; }
+#folderList { list-style: none; margin: 0; padding: 6px 0 20px; }
+#folderList button { width: 100%; display: flex; align-items: center; gap: 6px; background: none; border: 0; text-align: left; padding: 10px 20px 10px 14px; }
+#folderList button:hover { background: #222; }
+#folderList .fname { flex: 1; overflow-wrap: anywhere; }
+#folderList .fcount { font-size: 12px; opacity: .5; font-variant-numeric: tabular-nums; }
+#folderList li.current button { background: #262626; }
+#folderList li.current .fname::after { content: "  ▶ playing"; font-size: 12px; color: #ffaa00; }
+#folderList li.msg { padding: 12px 20px; opacity: .6; }
