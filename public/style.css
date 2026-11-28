@@ -139,7 +139,7 @@ body.idle { cursor: none; }
 }
 /* too short for one column (e.g. phone held sideways): wrap into two columns */
 @media (max-height: 560px) {
-  #controls { display: grid; grid-auto-flow: column; grid-template-rows: repeat(8, auto); column-gap: 4px; justify-items: center; align-items: center; }
+  #controls { display: grid; grid-auto-flow: column; grid-template-rows: repeat(9, auto); column-gap: 4px; justify-items: center; align-items: center; }
   #controls .sep { display: none; }
   #info { right: 100px; }
 }
@@ -165,3 +165,20 @@ body.idle #info { opacity: 0; }
 #folderList li.current .fname::after { content: "  ▶ playing"; font-size: 12px; color: #ffaa00; }
 #folderList li.msg { padding: 12px 20px; opacity: .6; }
 #folderList li.hasCurrent .fname::after { content: "  ●"; font-size: 11px; color: #ffaa00; }
+
+/* transitions */
+#stage { transition: opacity .22s ease; }
+#stage.fading { opacity: 0; }
+#image.kb { animation: fade .35s ease, kb var(--kbdur, 8s) linear forwards; }
+@keyframes kb { from { transform: var(--kb-from); } to { transform: var(--kb-to); } }
+body.kbpause #image.kb { animation-play-state: paused; }
+
+/* favourites / hidden */
+#btnFav.on { color: #ff5a7a; }
+.toastBtn { margin-left: 10px; background: #fff; color: #000; border: 0; border-radius: 6px; padding: 3px 10px; font-weight: 700; }
+#folderList li.favRow .pick { color: #ff8fa6; }
+#hiddenFiles { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow-y: auto; }
+#hiddenFiles li { display: flex; align-items: center; gap: 8px; background: #222; border-radius: 6px; padding: 6px 6px 6px 10px; margin-bottom: 6px; font-size: 13px; }
+#hiddenFiles li span { flex: 1; overflow-wrap: anywhere; }
+#hiddenFiles li.empty { background: none; opacity: .6; padding-left: 0; }
+#hiddenFiles button { background: none; border: 1px solid #444; border-radius: 6px; padding: 3px 10px; }

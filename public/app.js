@@ -27,6 +27,10 @@
   let muted = false;
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
 
+  let favs = new Set();     // favourite ids in the current library
+  let tc = null;            // { offset, duration } while the current video is a server-transcoded stream
+  let target = null;        // index being faded to (fade transition in progress)
+  const withParams = (u, q) => u + (u.includes('?') ? '&' : '?') + q;
   const mediaUrl = (it) => 'media/' + it.id + (it.s === 'prv' && authToken ? '?t=' + encodeURIComponent(authToken) : '');
 
   // ---------- utils ----------
@@ -39,7 +43,9 @@
     return a;
   }
   let toastTimer;
+  let toastLockUntil = 0;   // an Undo message stays up until it times out or is used
   function toast(msg, ms = 2500) {
+    if (Date.now() < toastLockUntil) return;
     const t = $('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, ms);
   }
@@ -125,9 +131,11 @@
 
   // ---------- queue ----------
   function folderOf(it) { return it.d || ''; }
+  // capture date (photo/video metadata) when known and enabled, else the file's modified date
+  function dateOf(it) { return config.dateSource !== 'file' && it.c ? it.c * 1000 : it.m; }
   function sortByDate(list) {
     const dir = config.folderOrder === 'newest' ? -1 : 1;
-    return list.slice().sort((a, b) => (a.m - b.m) * dir || a.n.localeCompare(b.n, undefined, { numeric: true }));
+    return list.slice().sort((a, b) => (dateOf(a) - dateOf(b)) * dir || a.n.localeCompare(b.n, undefined, { numeric: true }));
   }
   function itemsInFolder(f) { return sortByDate(items.filter((it) => folderOf(it) === f)); }
   function pickFolder(avoid) {
@@ -187,13 +195,28 @@
     updateButtons();
   }
 
-  function show(i) {
+  // Fade out, then switch (when the fade transition is on)
+  let fadeTimer = null;
+  function show(i, instant) {
     if (!items.length) { clearStage(); return; }
     if (i < 0) return;
+    clearTimeout(fadeTimer);
+    if (config.transition === 'fade' && cur && !instant) {
+      target = i; timer = null;
+      stage.classList.add('fading');
+      fadeTimer = setTimeout(() => { target = null; showNow(i); stage.classList.remove('fading'); }, 220);
+      return;
+    }
+    target = null; stage.classList.remove('fading');
+    showNow(i);
+  }
+  function showNow(i) {
     while (i >= queue.length) extendQueue();
     $('emptyMsg').hidden = true;
-    qi = i; cur = queue[i]; timer = null;
+    qi = i; cur = queue[i]; timer = null; tc = null;
+    setTimeout(saveResume, 0);
     rot = 0;
+    image.classList.remove('kb');
     resetZoom(true);
     const my = ++seq;
     updateInfo();
@@ -203,28 +226,67 @@
       video.hidden = false;
       video.loop = hold;
       video.muted = muted || autoMuted;
-      video.src = mediaUrl(cur);
-      const p = video.play();
-      if (p) p.catch((err) => {
-        if (my !== seq) return;
-        if (err.name === 'NotAllowedError') {
-          // Autoplay with sound needs a user interaction first: play muted until then
-          if (!autoMuted) toast('Tap anywhere for sound', 4000);
-          autoMuted = true;
-          video.muted = true;
-          video.play().catch(() => {});
-          updateButtons();
-        }
-      });
+      if (cur.x) startTranscode(0, my);   // a format browsers can't play at all
+      else playSrc(mediaUrl(cur), my);
     } else {
       stopVideo(); video.hidden = true;
       image.hidden = false;
-      image.onload = () => { if (my === seq) startTimer('image', imageSecs()); };
+      image.onload = () => { if (my === seq) { startTimer('image', imageSecs()); startKenBurns(); } };
       image.onerror = () => { if (my === seq) skipBroken(); };
       image.src = mediaUrl(cur);
     }
     preloadNext();
     updateButtons();
+  }
+
+  function playSrc(src, my) {
+    video.src = src;
+    const p = video.play();
+    if (p) p.catch((err) => {
+      if (my !== seq) return;
+      if (err.name === 'NotAllowedError') {
+        // Autoplay with sound needs a user interaction first: play muted until then
+        if (!autoMuted) toast('Tap anywhere for sound', 4000);
+        autoMuted = true;
+        video.muted = true;
+        video.play().catch(() => {});
+        updateButtons();
+      }
+    });
+  }
+
+  // ---- videos the browser can't decode: stream a converted copy from the server ----
+  async function startTranscode(at, my) {
+    if (!config.tools || !config.tools.transcode) { skipBroken(); return; }
+    if (!tc) {
+      const r = await api('api/probe?id=' + encodeURIComponent(cur.id)).catch(() => ({}));
+      if (my !== seq) return;
+      tc = { offset: 0, duration: r.duration || 0 };
+      if (!at) toast('Converting this video for your browser…', 2500);
+    }
+    tc.offset = at;
+    playSrc(withParams(mediaUrl(cur), 'tc=1&ss=' + at.toFixed(2)), my);
+  }
+  const vTime = () => (tc ? tc.offset : 0) + (video.currentTime || 0);
+  function vDur() { if (tc) return tc.duration || 0; const d = video.duration; return Number.isFinite(d) ? d : 0; }
+  let tcSeekTimer = null;
+  function seekVideo(t) {
+    if (!tc) { video.currentTime = t; return; }
+    clearTimeout(tcSeekTimer);   // restarting the conversion is costly: wait until dragging settles
+    tcSeekTimer = setTimeout(() => startTranscode(Math.max(0, t), seq), 250);
+  }
+
+  // ---- Ken Burns: slow pan-and-zoom on photos ----
+  function startKenBurns() {
+    if (!config.kenBurns || zoom.s !== 1 || rot) return;
+    const sBig = 1.15, dx = (Math.random() * 6 - 3).toFixed(2), dy = (Math.random() * 6 - 3).toFixed(2);
+    const big = `translate(${((1 - sBig) * 50 + +dx).toFixed(2)}%, ${((1 - sBig) * 50 + +dy).toFixed(2)}%) scale(${sBig})`;
+    const small = 'translate(0%, 0%) scale(1)';
+    const zoomIn = Math.random() < 0.5;
+    image.style.setProperty('--kb-from', zoomIn ? small : big);
+    image.style.setProperty('--kb-to', zoomIn ? big : small);
+    image.style.setProperty('--kbdur', (imageSecs() + 0.5) + 's');
+    image.classList.remove('kb'); void image.offsetWidth; image.classList.add('kb');
   }
 
   function skipBroken() {
@@ -241,7 +303,7 @@
     timer = { kind, total, remaining: total };
   }
 
-  function next() { if (items.length) show(qi + 1); }
+  function next() { if (items.length) show((target ?? qi) + 1); }
 
   // Skip the rest of this folder and jump to another random folder
   function nextFolder() {
@@ -282,15 +344,16 @@
       : `Image display time: ${v}s (default ${config.imageDuration}s) — − / + to change`;
   }
   function prev() {
-    if (qi > 0) show(qi - 1);
+    const at = target ?? qi;
+    if (at > 0) show(at - 1);
     else { replay(); toast('Start of history'); }
   }
   function replay() {
     if (!cur) return;
     if (cur.t === 'v') {
       timer = null;
-      video.currentTime = 0;
-      video.play().catch(() => {});
+      if (tc) startTranscode(0, seq);
+      else { video.currentTime = 0; video.play().catch(() => {}); }
       flash('↺');
     } else if (timer) {
       timer.remaining = timer.total; flash('↺');
@@ -312,6 +375,7 @@
   function setHold(v) {
     hold = v;
     if (cur && cur.t === 'v') video.loop = hold;
+    document.body.classList.toggle('kbpause', hold);
     $('holdBadge').hidden = !hold;
     updateButtons();
   }
@@ -327,7 +391,15 @@
     if (d <= 0) next(); else startTimer('after', d);
     updateButtons();
   });
-  video.addEventListener('error', () => { if (video.getAttribute('src')) skipBroken(); });
+  // If the browser can't decode a video (common with HEVC/H.265), switch to a converted stream
+  video.addEventListener('error', () => {
+    if (!video.getAttribute('src')) return;
+    if (cur && cur.t === 'v' && !tc && config.tools && config.tools.transcode) startTranscode(0, seq);
+    else skipBroken();
+  });
+  video.addEventListener('loadedmetadata', () => {
+    if (cur && cur.t === 'v' && !tc && video.videoWidth === 0 && config.tools && config.tools.transcode) startTranscode(0, seq);
+  });
   video.addEventListener('play', updateButtons);
   video.addEventListener('pause', updateButtons);
 
@@ -339,11 +411,11 @@
     if (!cur) return { elapsed: 0, total: 0, frac: 0, countdown: false };
     if (timer && timer.kind === 'after') {
       const total = timer.total / 1000, left = Math.max(0, timer.remaining / 1000);
-      return { elapsed: video.duration || 0, total: video.duration || 0, frac: total ? left / total : 0, countdown: true, left };
+      return { elapsed: vDur(), total: vDur(), frac: total ? left / total : 0, countdown: true, left };
     }
     if (cur.t === 'v') {
-      const d = video.duration;
-      return { elapsed: video.currentTime || 0, total: Number.isFinite(d) ? d : 0, frac: d ? video.currentTime / d : 0, countdown: false };
+      const d = vDur();
+      return { elapsed: vTime(), total: d, frac: d ? vTime() / d : 0, countdown: false };
     }
     const total = (timer ? timer.total : imageSecs() * 1000) / 1000;
     const elapsed = timer ? (timer.total - timer.remaining) / 1000 : 0;
@@ -365,9 +437,9 @@
     if (!cur) return;
     const r = tBar.getBoundingClientRect();
     const f = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-    if (cur.t === 'v' && video.duration) {
+    if (cur.t === 'v' && vDur()) {
       if (timer && timer.kind === 'after') { timer = null; video.play().catch(() => {}); }
-      video.currentTime = f * video.duration;
+      seekVideo(f * vDur());
     } else if (cur.t === 'i' && timer) {
       timer.remaining = timer.total * (1 - f);
     }
@@ -394,6 +466,8 @@
   // ---------- UI updates ----------
   const FOLDER_ICON = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>';
   const SHUFFLE_ICON = '<path d="M17 3l4 4-4 4V8h-2.6l-7 8H4v-2h2.4l7-8H17zm0 10l4 4-4 4v-3h-3.6l-2-2.3 1.4-1.6 1.5 1.9H17zM4 8V6h3.4l2 2.3-1.3 1.6L6.5 8z"/>';
+  const HEART_FULL = 'M12 21s-7.5-4.6-9.6-9.3C.9 8.3 3 4.5 6.7 4.5c2 0 3.6 1.1 4.3 2.6h2c.7-1.5 2.3-2.6 4.3-2.6 3.7 0 5.8 3.8 4.3 7.2C19.5 16.4 12 21 12 21z';
+  const HEART_LINE = 'M16.5 4.5c-1.8 0-3.5 1-4.5 2.5-1-1.5-2.7-2.5-4.5-2.5C4.4 4.5 2 7 2 10.1c0 4.6 6.6 9 10 11 3.4-2 10-6.4 10-11 0-3.1-2.4-5.6-5.5-5.6zM12 18.6c-3.2-2-8-5.5-8-8.5C4 8.1 5.5 6.5 7.5 6.5c1.5 0 2.9 1 3.4 2.4h2.2c.5-1.4 1.9-2.4 3.4-2.4 2 0 3.5 1.6 3.5 3.6 0 3-4.8 6.5-8 8.5z';
   const PLAY_PATH = 'M7 4v16l13-8z';
   const PAUSE_PATH = 'M7 4h4v16H7zM13 4h4v16h-4z';
   const SOUND_PATH = 'M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z';
@@ -402,7 +476,10 @@
     updateTimeLabel();
     $('btnNextFolder').disabled = playMode !== 'folders';
     $('btnCapture').disabled = !(cur && cur.t === 'v' && video.paused);
-    $('btnDownload').disabled = $('btnRotate').disabled = !cur;
+    $('btnDownload').disabled = $('btnRotate').disabled = $('btnFav').disabled = $('btnHide').disabled = !cur;
+    const isFav = !!(cur && favs.has(cur.id));
+    $('btnFav').classList.toggle('on', isFav);
+    $('icoFav').innerHTML = `<path d="${isFav ? HEART_FULL : HEART_LINE}"/>`;
     let playing;
     if (cur && cur.t === 'v') playing = !video.paused && !(timer && timer.kind === 'after');
     else playing = !hold;
@@ -460,6 +537,8 @@
   // ---------- input ----------
   $('btnFolders').onclick = openFolders;
   $('btnRotate').onclick = rotate;
+  $('btnFav').onclick = toggleFav;
+  $('btnHide').onclick = hideCurrent;
   $('btnDownload').onclick = downloadCurrent;
   $('btnCapture').onclick = captureFrame;
   $('btnReplay').onclick = replay;
@@ -475,6 +554,38 @@
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  // ---------- favourites / hide ----------
+  async function mark(id, body) {
+    return api('api/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) });
+  }
+  async function toggleFav() {
+    if (!cur) return;
+    const it = cur, on = !favs.has(it.id);
+    on ? favs.add(it.id) : favs.delete(it.id);
+    updateButtons();
+    try { await mark(it.id, { fav: on }); flash(on ? '♥' : '♡'); }
+    catch (e) { on ? favs.delete(it.id) : favs.add(it.id); updateButtons(); toast('Could not save: ' + e.message); }
+  }
+  async function hideCurrent() {
+    if (!cur) return;
+    const it = cur;
+    try { await mark(it.id, { hidden: true }); } catch (e) { toast('Could not hide: ' + e.message); return; }
+    items = items.filter((x) => x.id !== it.id);
+    queue = queue.filter((x, j) => j <= qi || x.id !== it.id);
+    toastAction(`Hidden ${it.n.split('/').pop()}`, 'Undo', async () => {
+      try { await mark(it.id, { hidden: false }); items.push(it); toast('Restored', 1000); } catch {}
+    });
+    if (items.length) next(); else clearStage();
+  }
+  function toastAction(msg, label, fn) {
+    const t = $('toast'); t.textContent = msg + ' ';
+    const b = document.createElement('button'); b.className = 'toastBtn'; b.textContent = label;
+    b.onclick = (e) => { e.stopPropagation(); t.hidden = true; toastLockUntil = 0; fn(); };
+    t.appendChild(b); t.hidden = false;
+    toastLockUntil = Date.now() + 6000;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
   }
 
   // ---------- download / frame capture ----------
@@ -498,7 +609,7 @@
     const g = c.getContext('2d');
     g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180);
     g.drawImage(video, -vw / 2, -vh / 2);
-    const t = video.currentTime, m = Math.floor(t / 60), sec = (t % 60).toFixed(1).padStart(4, '0');
+    const t = vTime(), m = Math.floor(t / 60), sec = (t % 60).toFixed(1).padStart(4, '0');
     const base = cur.n.split('/').pop().replace(/\.[^.]+$/, '');
     c.toBlob((blob) => {
       if (!blob) { toast('Could not capture this frame'); return; }
@@ -518,6 +629,7 @@
   let rot = 0;   // rotation of the current item in degrees (0/90/180/270)
   function applyZoom(animate) {
     const el = zoomEl(), other = el === video ? image : video;
+    if (zoom.s !== 1 || rot) image.classList.remove('kb');
     other.style.transform = ''; other.style.width = ''; other.style.height = '';
     el.style.transition = animate ? 'transform .2s ease' : 'none';
     const W = stage.clientWidth, H = stage.clientHeight;
@@ -655,6 +767,8 @@
       case 'g': case 'G': nextFolder(); break;
       case 'l': case 'L': openFolders(); break;
       case 't': case 'T': rotate(); break;
+      case 'h': case 'H': toggleFav(); break;
+      case 'x': case 'X': hideCurrent(); break;
       case 'd': case 'D': downloadCurrent(); break;
       case 'c': case 'C': captureFrame(); break;
       case 'z': case 'Z': resetZoom(); break;
@@ -674,17 +788,48 @@
     return api(`api/library?scope=${mode}&since=${sinceVersion}`);
   }
   // Load the library for the current mode from scratch and restart playback
-  async function switchLibrary() {
+  // ---- resume where this device left off (public mode only, stored in this browser) ----
+  function saveResume() {
+    if (mode !== 'public' || !cur || !config.resume) return;
+    try {
+      localStorage.setItem('reelbox.resume', JSON.stringify({
+        id: cur.id, playMode, time: cur.t === 'v' && !tc ? Math.floor(vTime()) : 0, at: Date.now(),
+      }));
+    } catch {}
+  }
+  setInterval(saveResume, 5000);
+  function startPlayback(allowResume) {
+    queue = []; qi = -1;
+    if (!items.length) { clearStage(); return; }
+    let r = null;
+    if (allowResume && config.resume && mode === 'public') { try { r = JSON.parse(localStorage.getItem('reelbox.resume') || 'null'); } catch {} }
+    const it = r && items.find((x) => x.id === r.id);
+    if (!it) { show(0, true); return; }
+    playMode = r.playMode === 'shuffle' ? 'shuffle' : 'folders';
+    if (playMode === 'folders') {
+      const list = itemsInFolder(folderOf(it));
+      queue = list.slice(Math.max(0, list.findIndex((x) => x.id === it.id)));
+      folderBag = shuffle([...new Set(items.map(folderOf))].filter((f) => f !== folderOf(it)));
+    } else { queue = [it]; }
+    show(0, true);
+    if (it.t === 'v' && r.time > 2 && !it.x) {
+      const once = () => { video.removeEventListener('loadedmetadata', once); if (cur === it) video.currentTime = r.time; };
+      video.addEventListener('loadedmetadata', once);
+    }
+    toast('Picking up where you left off', 1800);
+  }
+
+  async function switchLibrary(allowResume) {
     try {
       const lib = await fetchLibrary(-1);
       items = lib.items || []; libVersion = lib.version; libScanning = lib.scanning;
+      favs = new Set(lib.favs || []);
       folderBag = [];
     } catch (e) {
       if (e.status === 401 && mode === 'private') { authToken = null; mode = 'public'; return switchLibrary(); }
       items = [];
     }
-    queue = []; qi = -1;
-    if (started) { if (items.length) show(0); else clearStage(); }
+    if (started) startPlayback(allowResume);
     updateStatus({});
   }
 
@@ -695,7 +840,7 @@
       const lib = await fetchLibrary(libVersion);
       libScanning = lib.scanning;
       if (lib.items) {
-        libVersion = lib.version; items = lib.items;
+        libVersion = lib.version; items = lib.items; favs = new Set(lib.favs || []);
         if (started) {
           folderBag = [];
           rebuildAhead();
@@ -721,6 +866,14 @@
 
   // ---------- folder chooser ----------
   // Start playing a chosen folder from its first item (date order); random folders follow afterwards
+  function playFavourites() {
+    playMode = 'folders';
+    queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
+    queue = queue.concat(sortByDate(items.filter((it) => favs.has(it.id))));
+    closeFolders();
+    show(qi + 1);
+    toast('Playing favourites', 1200);
+  }
   function playFolder(f) {
     playMode = 'folders';
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
@@ -793,6 +946,16 @@
       node.count = c;
     }
     (function total(n) { n.total = n.count; for (const k of n.children.values()) n.total += total(k); return n.total; })(root);
+    const favCount = items.filter((it) => favs.has(it.id)).length;
+    if (favCount) {
+      const li = document.createElement('li'); li.className = 'favRow';
+      const tog = document.createElement('button'); tog.className = 'tog'; tog.disabled = true; tog.style.marginLeft = '6px';
+      const b = document.createElement('button'); b.className = 'pick';
+      const name = document.createElement('span'); name.className = 'fname'; name.textContent = 'Favourites';
+      const n = document.createElement('span'); n.className = 'fcount'; n.textContent = favCount;
+      b.append('♥ ', name, n); b.onclick = playFavourites;
+      li.append(tog, b); ul.appendChild(li);
+    }
     if (root.count) row({ path: '', count: root.count, total: root.count }, 0, '(top level)');
     (function walk(node, depth) {
       [...node.children.values()].sort((x, y) => cmp(x.name, y.name)).forEach((k) => {
@@ -828,6 +991,11 @@
     $('setInfo').checked = s.showInfo;
     $('setFit').value = s.fit;
     $('setFolderOrder').value = s.folderOrder;
+    $('setDateSource').value = s.dateSource;
+    $('setResume').checked = s.resume;
+    $('setTransition').value = s.transition;
+    $('setKenBurns').checked = s.kenBurns;
+    loadHiddenList();
     $('setPrivateIncludesPublic').checked = s.privateIncludesPublic;
     document.querySelectorAll('.picker').forEach((el) => initPicker(el));
     $('settings').hidden = false;
@@ -919,13 +1087,18 @@
       showInfo: $('setInfo').checked,
       fit: $('setFit').value,
       folderOrder: $('setFolderOrder').value,
+      dateSource: $('setDateSource').value,
+      resume: $('setResume').checked,
+      transition: $('setTransition').value,
+      kenBurns: $('setKenBurns').checked,
       privateIncludesPublic: $('setPrivateIncludesPublic').checked,
     };
     let saved;
     try { saved = await api('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
     catch (e) { toast('Save failed: ' + e.message, 4000); return; }
-    const orderChanged = config.folderOrder !== saved.folderOrder;
-    config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo, folderOrder: saved.folderOrder };
+    const orderChanged = config.folderOrder !== saved.folderOrder || config.dateSource !== saved.dateSource;
+    config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo,
+      folderOrder: saved.folderOrder, dateSource: saved.dateSource, resume: saved.resume, transition: saved.transition, kenBurns: saved.kenBurns };
     if (orderChanged) { rebuildAhead(); updateInfo(); }
     imageAdj = 0; videoAdj = 0; updateTimeLabel();
     applyDisplay();
@@ -935,6 +1108,20 @@
     libScanning = true;
     setTimeout(async () => { await waitForScan(); await switchLibrary(); }, 300);
   };
+  async function loadHiddenList() {
+    const ul = $('hiddenFiles'); ul.innerHTML = '<li class="empty">Loading…</li>';
+    let list = [];
+    try { list = (await api('api/hidden')).hidden; } catch { ul.innerHTML = ''; return; }
+    ul.innerHTML = '';
+    if (!list.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No hidden files. Use the 🚫 button to hide one.'; ul.appendChild(li); return; }
+    list.forEach((h) => {
+      const li = document.createElement('li');
+      const sp = document.createElement('span'); sp.textContent = (h.root === 'private' ? '🔒 ' : '') + h.n;
+      const b = document.createElement('button'); b.textContent = 'Show'; b.title = 'Play this file again';
+      b.onclick = async () => { try { await mark(h.id, { hidden: false }); li.remove(); toast('It will play again after the next refresh', 1800); } catch (e) { toast(e.message); } };
+      li.append(sp, b); ul.appendChild(li);
+    });
+  }
   async function waitForScan() {
     for (let i = 0; i < 600; i++) {
       try { const r = await api('api/library?scope=public&meta=1'); if (!r.scanning) return; } catch { return; }
@@ -958,7 +1145,7 @@
     started = true;
     $('startOverlay').hidden = true;
     updateButtons();
-    await switchLibrary();   // starts playing the public folders right away
+    await switchLibrary(true);   // starts playing right away (resuming if enabled)
     poll();
     wake();
   })();

@@ -7,6 +7,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const media = require('./media');
 
 const PORT = parseInt(process.env.PORT || '8788', 10);
 const ROOTS = {
@@ -25,12 +26,18 @@ const RESCAN_MINUTES = parseFloat(process.env.RESCAN_INTERVAL_MINUTES || '30');
 const VIDEO_TYPES = {
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mp4',
   '.webm': 'video/webm', '.mkv': 'video/x-matroska', '.ogv': 'video/ogg',
+  // formats browsers can't play: always streamed through ffmpeg
+  '.avi': 'video/x-msvideo', '.wmv': 'video/x-ms-wmv', '.asf': 'video/x-ms-asf', '.flv': 'video/x-flv',
+  '.mpg': 'video/mpeg', '.mpeg': 'video/mpeg', '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.mts': 'video/mp2t',
+  '.3gp': 'video/3gpp', '.vob': 'video/mpeg', '.divx': 'video/x-msvideo',
 };
 const IMAGE_TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif',
-  '.bmp': 'image/bmp',
+  '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
 };
+const TRANSCODE_EXT = new Set(['.avi', '.wmv', '.asf', '.flv', '.mpg', '.mpeg', '.ts', '.m2ts', '.mts', '.3gp', '.vob', '.divx']);
+const HEIC_EXT = new Set(['.heic', '.heif']);
 const STATIC_TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
@@ -52,10 +59,15 @@ const DEFAULT_SETTINGS = {
   imageDuration: 8,           // seconds an image is shown
   fit: 'contain',             // contain | cover
   folderOrder: 'oldest',      // date order inside a folder: oldest | newest
+  dateSource: 'capture',      // capture (photo/video metadata, falls back to file date) | file
+  resume: true,               // pick up where this device left off (public mode)
+  transition: 'fade',         // fade | none
+  kenBurns: false,            // slow pan-and-zoom on photos
   showInfo: true,             // show file name overlay
 };
 
 let settings = { ...DEFAULT_SETTINGS };
+let marksVersion = 0;   // bumps the library version clients see when favourites/hidden change
 let library = { version: 0, scanning: false, scannedAt: null, public: [], private: [], error: null };
 
 // ---------- helpers ----------
@@ -141,7 +153,9 @@ function sanitizeSettings(input, base) {
   const s = { ...base };
   if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
   if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
-  for (const k of ['includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic']) {
+  if (input.dateSource === 'capture' || input.dateSource === 'file') s.dateSource = input.dateSource;
+  if (input.transition === 'fade' || input.transition === 'none') s.transition = input.transition;
+  for (const k of ['includeVideos', 'includeImages', 'showInfo', 'privateIncludesPublic', 'resume', 'kenBurns']) {
     if (typeof input[k] === 'boolean') s[k] = input[k];
   }
   if ('videoDelay' in input) s.videoDelay = clampNum(input.videoDelay, 0, 3600, base.videoDelay);
@@ -169,7 +183,62 @@ async function saveSettings() {
 const playerConfig = () => ({
   videoDelay: settings.videoDelay, imageDuration: settings.imageDuration,
   fit: settings.fit, showInfo: settings.showInfo, folderOrder: settings.folderOrder, pinRequired: !!PIN,
+  dateSource: settings.dateSource, resume: settings.resume, transition: settings.transition, kenBurns: settings.kenBurns,
+  tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg },
 });
+
+// ---------- capture-date cache ----------
+const CACHE_DIR = path.join(CONFIG_DIR, 'cache');
+const META_FILE = path.join(CACHE_DIR, 'meta.json');
+let metaCache = new Map();   // id -> [size, mtimeMs, captureSeconds|0]
+let metaRunning = false;
+async function loadMeta() {
+  try { metaCache = new Map(Object.entries(JSON.parse(await fsp.readFile(META_FILE, 'utf8')))); } catch {}
+}
+async function saveMeta() {
+  const live = new Set(library.public.concat(library.private).map((i) => i.id));
+  const obj = {};
+  for (const [k, v] of metaCache) if (live.has(k)) obj[k] = v;
+  await fsp.mkdir(CACHE_DIR, { recursive: true });
+  await fsp.writeFile(META_FILE + '.tmp', JSON.stringify(obj));
+  await fsp.rename(META_FILE + '.tmp', META_FILE);
+}
+// Read capture dates for new/changed files in the background, then publish them
+async function metaPass(list) {
+  if (metaRunning) return;
+  metaRunning = true;
+  const started = Date.now();
+  try {
+    for (let i = 0; i < list.length; i += 2000) {
+      const chunk = list.slice(i, i + 2000);
+      const dates = await media.readCaptureDates(chunk.map((f) => f.abs));
+      for (const f of chunk) metaCache.set(f.id, [f.size, f.m, dates.get(f.abs) || 0]);
+      for (const it of library.public.concat(library.private)) {
+        const v = metaCache.get(it.id);
+        if (v && v[2]) it.c = v[2];
+      }
+      library.version += 1;   // let open players pick up the new dates
+    }
+    await saveMeta();
+    log(`Read capture dates for ${list.length} files in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  } catch (e) { log('Capture-date pass failed:', e.message); }
+  finally { metaRunning = false; }
+}
+
+// ---------- favourites / hidden files ----------
+const MARKS_FILE = path.join(CONFIG_DIR, 'marks.json');
+let marks = { fav: new Set(), hidden: new Set() };
+async function loadMarks() {
+  try {
+    const m = JSON.parse(await fsp.readFile(MARKS_FILE, 'utf8'));
+    marks = { fav: new Set(m.fav || []), hidden: new Set(m.hidden || []) };
+  } catch {}
+}
+async function saveMarks() {
+  await fsp.mkdir(CONFIG_DIR, { recursive: true });
+  await fsp.writeFile(MARKS_FILE + '.tmp', JSON.stringify({ fav: [...marks.fav], hidden: [...marks.hidden] }, null, 1));
+  await fsp.rename(MARKS_FILE + '.tmp', MARKS_FILE);
+}
 
 // ---------- scanning ----------
 let scanQueued = false;
@@ -178,6 +247,7 @@ async function scan() {
   library.scanning = true; library.error = null;
   const started = Date.now();
   const { includeVideos, includeImages } = settings;
+  const needMeta = [];
 
   async function scanRoot(rootKey, excluded) {
     const skip = new Set(excluded);
@@ -201,16 +271,24 @@ async function scan() {
           const ext = path.extname(ent.name).toLowerCase();
           const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
           if (!t || (t === 'v' && !includeVideos) || (t === 'i' && !includeImages)) continue;
+          if (TRANSCODE_EXT.has(ext) && !media.tools.ffmpeg) continue;   // can't play these without ffmpeg
+          if (HEIC_EXT.has(ext) && !media.tools.vips) continue;
           const rel = toRel(root, full);
           if (!found.has(rel)) files.push({ full, rel, t });
         }
       }
       // file dates (modified time) for "folder in date order" playback
       await Promise.all(files.map(async (f) => {
-        let m = 0;
-        try { m = Math.round((await fsp.stat(f.full)).mtimeMs); } catch {}
+        let m = 0, size = 0;
+        try { const st = await fsp.stat(f.full); m = Math.round(st.mtimeMs); size = st.size; } catch {}
         const slash = f.rel.lastIndexOf('/');
-        found.set(f.rel, { id: encId(prefix, f.rel), t: f.t, n: f.rel, s: prefix, d: slash < 0 ? '' : f.rel.slice(0, slash), m });
+        const id = encId(prefix, f.rel);
+        const it = { id, t: f.t, n: f.rel, s: prefix, d: slash < 0 ? '' : f.rel.slice(0, slash), m };
+        if (TRANSCODE_EXT.has(path.extname(f.rel).toLowerCase())) it.x = 1;
+        const cached = metaCache.get(id);
+        if (cached && cached[0] === size && cached[1] === m) { if (cached[2]) it.c = cached[2]; }
+        else needMeta.push({ id, abs: f.full, size, m });
+        found.set(f.rel, it);
       }));
       for (const d of subdirs) await walk(d, depth + 1);
     }
@@ -224,6 +302,7 @@ async function scan() {
     library.version += 1;
     library.scannedAt = new Date().toISOString();
     log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    if (needMeta.length && media.tools.exiftool) metaPass(needMeta);
   } catch (e) {
     library.error = e.message; log('Scan failed:', e);
   } finally {
@@ -317,12 +396,14 @@ async function handle(req, res) {
     const scope = url.searchParams.get('scope') === 'private' ? 'private' : 'public';
     if (scope === 'private' && !authed()) return denied();
     const since = url.searchParams.get('since');
-    const items = scope === 'private'
+    const all = scope === 'private'
       ? (settings.privateIncludesPublic ? library.private.concat(library.public) : library.private)
       : library.public;
-    const meta = { scope, version: library.version, scanning: library.scanning, scannedAt: library.scannedAt, count: items.length, error: library.error };
+    const items = marks.hidden.size ? all.filter((i) => !marks.hidden.has(i.id)) : all;
+    const favs = items.filter((i) => marks.fav.has(i.id)).map((i) => i.id);
+    const meta = { scope, version: library.version + marksVersion * 1e6, scanning: library.scanning, scannedAt: library.scannedAt, count: items.length, error: library.error };
     if (url.searchParams.has('meta') || (since && Number(since) === library.version)) return sendJson(res, 200, meta);
-    return sendJson(res, 200, { ...meta, items });
+    return sendJson(res, 200, { ...meta, items, favs });
   }
 
   if (p.startsWith('/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -333,12 +414,43 @@ async function handle(req, res) {
     const ext = path.extname(abs).toLowerCase();
     const type = VIDEO_TYPES[ext] || IMAGE_TYPES[ext];
     if (!type) { res.writeHead(415); return res.end('Unsupported type'); }
+    if (url.searchParams.has('tc')) {   // stream a browser-friendly copy of a video
+      if (!VIDEO_TYPES[ext]) { res.writeHead(415); return res.end(); }
+      return media.transcode(req, res, abs, Math.max(0, parseFloat(url.searchParams.get('ss')) || 0));
+    }
+    if (HEIC_EXT.has(ext) && !url.searchParams.has('dl')) {   // browsers can't show HEIC: send a JPEG
+      let st;
+      try { st = await fsp.stat(abs); } catch { res.writeHead(404); return res.end(); }
+      try { return serveFile(req, res, await media.heicToJpeg(abs, st), 'image/jpeg', d.rootKey === 'private' ? 'no-store' : 'private, max-age=86400'); }
+      catch (e) { log('HEIC conversion failed:', path.basename(abs), e.message); res.writeHead(500); return res.end('Conversion failed'); }
+    }
     const extra = {};
     if (url.searchParams.has('dl')) {   // download: save with the original file name
       const name = path.basename(abs);
       extra['Content-Disposition'] = `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
     }
     return serveFile(req, res, abs, type, d.rootKey === 'private' ? 'no-store' : 'private, max-age=3600', extra);
+  }
+
+  if (p === '/api/probe' && req.method === 'GET') {   // video length, for transcoded playback
+    const d = decId(url.searchParams.get('id') || '');
+    const abs = d ? resolveIn(d.rootKey, d.rel) : null;
+    if (!abs) return sendJson(res, 400, { error: 'Bad id' });
+    if (d.rootKey === 'private' && !authed()) return denied();
+    return sendJson(res, 200, { duration: await media.probeDuration(abs) });
+  }
+
+  if (p === '/api/mark' && req.method === 'POST') {   // favourite / hide a file
+    let body;
+    try { body = JSON.parse(await readBody(req, 8192)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+    const d = decId(String(body.id || ''));
+    if (!d || !resolveIn(d.rootKey, d.rel)) return sendJson(res, 400, { error: 'Bad id' });
+    if (d.rootKey === 'private' && !authed()) return denied();
+    if (typeof body.fav === 'boolean') body.fav ? marks.fav.add(body.id) : marks.fav.delete(body.id);
+    if (typeof body.hidden === 'boolean') body.hidden ? marks.hidden.add(body.id) : marks.hidden.delete(body.id);
+    marksVersion += 1;
+    try { await saveMarks(); } catch (e) { return sendJson(res, 500, { error: 'Could not save: ' + e.message }); }
+    return sendJson(res, 200, { ok: true });
   }
 
   // --- PIN-protected endpoints ---
@@ -381,6 +493,12 @@ async function handle(req, res) {
       }
     }
 
+    if (p === '/api/hidden' && req.method === 'GET') {   // hidden files, for Settings
+      const list = [...marks.hidden].map((id) => { const d = decId(id); return d ? { id, root: d.rootKey, n: d.rel } : null; })
+        .filter(Boolean).sort((a, b) => (a.root + a.n).localeCompare(b.root + b.n));
+      return sendJson(res, 200, { hidden: list });
+    }
+
     if (p === '/api/rescan' && req.method === 'POST') { scan(); return sendJson(res, 202, { ok: true }); }
 
     return sendJson(res, 404, { error: 'Not found' });
@@ -399,6 +517,10 @@ async function handle(req, res) {
 // ---------- start ----------
 (async () => {
   await loadSettings();
+  await loadMeta();
+  await loadMarks();
+  try { media.initCache(CONFIG_DIR); } catch (e) { log('Cannot create cache folder:', e.message); }
+  log('Tools:', Object.entries(media.tools).map(([k, v]) => `${k} ${v ? 'yes' : 'no'}`).join(', '));
   for (const [k, r] of Object.entries(ROOTS)) {
     try { await fsp.access(r); } catch { log(`Note: ${k} media root ${r} is not mounted`); }
   }
