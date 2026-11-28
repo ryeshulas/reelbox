@@ -33,6 +33,11 @@ small OpenStreetMap map when it has a location (the map loads from openstreetmap
 (e.g. through your reverse proxy or Cloudflare tunnel), and the Chromecast must be able to reach that same address.
 In Safari it opens the AirPlay picker for videos. Items keep changing on the TV as they do in the browser.
 
+**Keep the screen on.** Settings → Screen keeps phones and tablets from dimming and locking while Reelbox is open:
+always, for a number of minutes after the last touch (then the device's own timeout applies), or off. Over HTTPS it
+uses the browser's Screen Wake Lock; over plain HTTP it falls back to a silent background video, which works on most
+devices but less reliably.
+
 **Clock and sleep.** Settings → Clock and sleep shows a dim clock in the corner and can black the screen and pause
 playback overnight; tap the black screen to wake it for 15 minutes.
 

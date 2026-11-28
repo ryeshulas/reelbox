@@ -760,6 +760,54 @@
     toast(window.isSecureContext ? 'Casting needs Chrome (Chromecast) or Safari (AirPlay)' : 'Casting needs Reelbox opened over HTTPS (or Safari for AirPlay)', 4000);
   }
 
+  // ---------- keep the screen on ----------
+  // Screen Wake Lock where available (needs HTTPS); otherwise a tiny silent looping video, which keeps
+  // most phones awake too. Released when the setting says so, during the night schedule, or when hidden.
+  let wakeLock = null, wakeVideo = null, wakeHow = '';
+  function wantWake() {
+    if (!config || config.wakeMode === 'off' || sleeping || document.hidden) return false;
+    if (config.wakeMode === 'minutes') return Date.now() - lastActivity < (config.wakeMinutes || 30) * 60000;
+    return true;
+  }
+  function startWakeVideo() {
+    if (!wakeVideo) {
+      wakeVideo = document.createElement('video');
+      Object.assign(wakeVideo, { muted: true, loop: true, playsInline: true });
+      for (const [src, type] of [['keepawake.mp4', 'video/mp4'], ['keepawake.webm', 'video/webm']]) {
+        const so = document.createElement('source'); so.src = src; so.type = type; wakeVideo.appendChild(so);
+      }
+      wakeVideo.setAttribute('playsinline', ''); wakeVideo.setAttribute('muted', '');
+      wakeVideo.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1';
+      document.body.appendChild(wakeVideo);
+    }
+    if (wakeVideo.paused) wakeVideo.play().then(() => { wakeHow = 'video'; }).catch(() => { wakeHow = ''; });
+  }
+  function stopWakeVideo() { if (wakeVideo && !wakeVideo.paused) wakeVideo.pause(); if (wakeHow === 'video') wakeHow = ''; }
+  async function syncWake() {
+    if (wantWake()) {
+      if ('wakeLock' in navigator && window.isSecureContext) {
+        if (!wakeLock) {
+          try {
+            wakeLock = await navigator.wakeLock.request('screen'); wakeHow = 'lock'; stopWakeVideo();
+            wakeLock.addEventListener('release', () => { wakeLock = null; if (wakeHow === 'lock') wakeHow = ''; });
+          } catch { startWakeVideo(); }
+        }
+      } else startWakeVideo();
+    } else {
+      if (wakeLock) { const l = wakeLock; wakeLock = null; wakeHow = ''; l.release().catch(() => {}); }
+      stopWakeVideo();
+    }
+  }
+  document.addEventListener('visibilitychange', syncWake);
+  ['pointerdown', 'keydown'].forEach((ev) => document.addEventListener(ev, () => { if (!wakeLock && !(wakeVideo && !wakeVideo.paused)) syncWake(); }, { passive: true }));
+  setInterval(syncWake, 15000);
+  function wakeStatusText() {
+    if (!config || config.wakeMode === 'off') return 'This device: the screen follows its own timeout.';
+    if (wakeHow === 'lock') return 'This device: keeping the screen on.';
+    if (wakeHow === 'video') return 'This device: keeping the screen on (fallback method' + (window.isSecureContext ? '' : '; open Reelbox over HTTPS for the more reliable one') + ').';
+    return 'This device: waiting for a tap to keep the screen on.';
+  }
+
   // ---------- install as an app ----------
   let installEvt = null;
   const isStandalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
@@ -795,9 +843,9 @@
     const shouldSleep = inSleepWindow(d) && Date.now() > wokeUntil;
     if (shouldSleep && !sleeping) {
       sleeping = true; sleepWasPlaying = cur && cur.t === 'v' && !video.paused;
-      video.pause(); $('sleepScreen').hidden = false;
+      video.pause(); $('sleepScreen').hidden = false; syncWake();
     } else if (!shouldSleep && sleeping) {
-      sleeping = false; $('sleepScreen').hidden = true;
+      sleeping = false; $('sleepScreen').hidden = true; syncWake();
       if (sleepWasPlaying) video.play().catch(() => {});
     }
   }
@@ -1308,6 +1356,9 @@
     $('setSleepFrom').value = s.sleepFrom;
     $('setSleepTo').value = s.sleepTo;
     loadImmichStatus(false);
+    $('setWake').value = s.wakeMode;
+    $('setWakeMin').value = s.wakeMinutes;
+    $('wakeStatus').textContent = wakeStatusText();
     $('setConvert').value = s.convertSchedule;
     $('setLive').value = s.liveMode;
     $('setBurst').value = s.burstSeconds;
@@ -1413,6 +1464,8 @@
       sleepFrom: $('setSleepFrom').value,
       sleepTo: $('setSleepTo').value,
       convertSchedule: $('setConvert').value,
+      wakeMode: $('setWake').value,
+      wakeMinutes: parseFloat($('setWakeMin').value),
       liveMode: $('setLive').value,
       burstSeconds: parseFloat($('setBurst').value),
       privateIncludesPublic: $('setPrivateIncludesPublic').checked,
@@ -1425,7 +1478,8 @@
     config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo,
       folderOrder: saved.folderOrder, dateSource: saved.dateSource, resume: saved.resume, transition: saved.transition, kenBurns: saved.kenBurns,
       privateIdleMinutes: saved.privateIdleMinutes, showClock: saved.showClock, sleepEnabled: saved.sleepEnabled, sleepFrom: saved.sleepFrom, sleepTo: saved.sleepTo,
-      liveMode: saved.liveMode, burstSeconds: saved.burstSeconds };
+      liveMode: saved.liveMode, burstSeconds: saved.burstSeconds, wakeMode: saved.wakeMode, wakeMinutes: saved.wakeMinutes };
+    lastActivity = Date.now(); syncWake();
     if (filterChanged) { items = prepareItems(rawItems); folderBag = []; rebuildAhead(); }
     tickClock();
     if (orderChanged) { rebuildAhead(); updateInfo(); }
@@ -1514,6 +1568,7 @@
     }
     placeVersion();
     tickClock();
+    syncWake();
     started = true;
     $('startOverlay').hidden = true;
     updateButtons();

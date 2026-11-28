@@ -43,7 +43,7 @@ const IMAGE_TYPES = {
 const TRANSCODE_EXT = new Set(['.avi', '.wmv', '.asf', '.flv', '.mpg', '.mpeg', '.ts', '.m2ts', '.mts', '.3gp', '.vob', '.divx']);
 const HEIC_EXT = new Set(['.heic', '.heif']);
 const STATIC_TYPES = {
-  '.webmanifest': 'application/manifest+json', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.json': 'application/json', '.mp4': 'video/mp4', '.webm': 'video/webm',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
 };
@@ -73,6 +73,8 @@ const DEFAULT_SETTINGS = {
   sleepEnabled: false,        // black screen + paused playback during sleepFrom..sleepTo
   sleepFrom: '23:00',
   sleepTo: '07:00',
+  wakeMode: 'always',         // keep the screen on: always | minutes (after last touch) | off (device decides)
+  wakeMinutes: 30,
   convertSchedule: 'night',   // pre-convert unplayable videos: night (1-6 am) | always | off
   liveMode: 'motion',         // Live Photos: motion (play the clip) | still (photo only) | both
   burstSeconds: 2,            // skip photos taken within this many seconds of the previous one (0 = off)
@@ -166,6 +168,8 @@ function sanitizeSettings(input, base) {
   const s = { ...base };
   if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
   if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
+  if (['always', 'minutes', 'off'].includes(input.wakeMode)) s.wakeMode = input.wakeMode;
+  if ('wakeMinutes' in input) s.wakeMinutes = clampNum(input.wakeMinutes, 1, 1440, base.wakeMinutes);
   if (['night', 'always', 'off'].includes(input.convertSchedule)) s.convertSchedule = input.convertSchedule;
   if (['motion', 'still', 'both'].includes(input.liveMode)) s.liveMode = input.liveMode;
   if ('burstSeconds' in input) s.burstSeconds = clampNum(input.burstSeconds, 0, 60, base.burstSeconds);
@@ -204,7 +208,7 @@ const playerConfig = () => ({
   dateSource: settings.dateSource, resume: settings.resume, transition: settings.transition, kenBurns: settings.kenBurns,
   version: VERSION, build: BUILD,
   privateIdleMinutes: settings.privateIdleMinutes, showClock: settings.showClock,
-  liveMode: settings.liveMode, burstSeconds: settings.burstSeconds,
+  liveMode: settings.liveMode, burstSeconds: settings.burstSeconds, wakeMode: settings.wakeMode, wakeMinutes: settings.wakeMinutes,
   sleepEnabled: settings.sleepEnabled, sleepFrom: settings.sleepFrom, sleepTo: settings.sleepTo,
   tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg, hw: media.tools.vaapi, immich: immich.configured },
 });

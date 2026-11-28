@@ -3,6 +3,12 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.4.0 — 2026-11-27
+
+- Keep the screen on (Settings → Screen): always while Reelbox is open, for a set number of minutes after the last
+  touch, or leave it to the device. Uses the Screen Wake Lock API over HTTPS, with a silent-video fallback otherwise.
+  The screen is allowed to sleep during the overnight screen-off hours.
+
 ## 1.3.0 — 2026-11-27
 
 - Install as an app: home-screen icon, opens full-screen (⋯ → Install as app; needs HTTPS)

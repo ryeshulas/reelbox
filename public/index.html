@@ -181,6 +181,15 @@
       </section>
 
       <section>
+        <h3>Screen</h3>
+        <label class="row num">Keep the screen on
+          <select id="setWake"><option value="always">Always, while Reelbox is open</option><option value="minutes">For a while after the last touch</option><option value="off">No, use the device's timeout</option></select></label>
+        <label class="row num">Minutes after the last touch
+          <input type="number" id="setWakeMin" min="1" max="1440" step="1"></label>
+        <p id="wakeStatus" class="note"></p>
+      </section>
+
+      <section>
         <h3>Clock and sleep</h3>
         <label class="row"><input type="checkbox" id="setClock"> Show a clock in the corner</label>
         <label class="row"><input type="checkbox" id="setSleep"> Turn the screen off at night</label>
