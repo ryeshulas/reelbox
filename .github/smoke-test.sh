@@ -33,7 +33,7 @@ B = 'http://localhost:18788'
 get = lambda u: urllib.request.urlopen(B + u, timeout=60)
 items = {i['n']: i for i in json.load(get('/api/library?scope=public'))['items']}
 print('items:', sorted(items))
-assert items['trip/a.jpg'].get('c') == 1562234400, f"capture date not read: {items['trip/a.jpg']}"
+assert items['trip/a.jpg'].get('c') == 1562259600, f"capture date not read in the container's time zone (10:00 PDT): {items['trip/a.jpg']}"
 r = get('/media/' + items['trip/c.heic']['id'])
 assert r.headers['Content-Type'] == 'image/jpeg', r.headers['Content-Type']
 im = Image.open(io.BytesIO(r.read())); assert im.size == (800, 600), im.size
