@@ -193,6 +193,7 @@
     while (i >= queue.length) extendQueue();
     $('emptyMsg').hidden = true;
     qi = i; cur = queue[i]; timer = null;
+    resetZoom(true);
     const my = ++seq;
     updateInfo();
 
@@ -380,7 +381,7 @@
   let lastT = performance.now();
   function frame(t) {
     const dt = t - lastT; lastT = t;
-    if (timer && !hold && !document.hidden && !dragging) {
+    if (timer && !hold && !document.hidden && !dragging && zoom.s === 1) {
       timer.remaining -= dt;
       if (timer.remaining <= 0) { timer = null; next(); }
     }
@@ -473,25 +474,123 @@
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
 
-  let down = null;
+  // ---------- zoom (images and paused videos) ----------
   const stage = $('stage');
-  stage.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
-  stage.addEventListener('pointerup', (e) => {
+  const zoom = { s: 1, x: 0, y: 0 };
+  const MAX_ZOOM = 8;
+  const zoomable = () => cur && (cur.t === 'i' || video.paused);
+  const zoomEl = () => (cur && cur.t === 'v' ? video : image);
+  function applyZoom(animate) {
+    const el = zoomEl(), other = el === video ? image : video;
+    other.style.transform = '';
+    el.style.transition = animate ? 'transform .2s ease' : 'none';
+    el.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+    document.body.classList.toggle('zoomed', zoom.s > 1);
+  }
+  function clampPan() {
+    const W = stage.clientWidth, H = stage.clientHeight;
+    zoom.x = Math.min(0, Math.max(W - W * zoom.s, zoom.x));
+    zoom.y = Math.min(0, Math.max(H - H * zoom.s, zoom.y));
+  }
+  // zoom to scale s, keeping screen point (px, py) fixed
+  function zoomTo(s, px, py, animate) {
+    s = Math.max(1, Math.min(MAX_ZOOM, s));
+    zoom.x = px - (px - zoom.x) * (s / zoom.s);
+    zoom.y = py - (py - zoom.y) * (s / zoom.s);
+    zoom.s = s;
+    if (s === 1) { zoom.x = 0; zoom.y = 0; }
+    clampPan(); applyZoom(animate); showZoomLevel();
+  }
+  function resetZoom(quiet) {
+    if (zoom.s === 1 && !quiet) return;
+    zoom.s = 1; zoom.x = 0; zoom.y = 0;
+    image.style.transform = ''; video.style.transform = '';
+    document.body.classList.remove('zoomed');
+    if (!quiet) showZoomLevel();
+  }
+  function showZoomLevel() {
+    toast(zoom.s === 1 ? 'Zoom reset' : `Zoom ${Math.round(zoom.s * 100)}% — Z to reset`, 1200);
+  }
+  // keep zoom sensible if the window is resized
+  window.addEventListener('resize', () => { if (zoom.s > 1) { clampPan(); applyZoom(false); } });
+
+  // Pointer handling on the stage: tap = play/pause, double-tap = zoom (or fullscreen when not zoomable),
+  // swipe = next/previous, drag while zoomed = pan, two-finger pinch = zoom
+  const pointers = new Map();
+  let down = null, pinch = null, lastTap = 0, tapTimer = null;
+  stage.addEventListener('pointerdown', (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { stage.setPointerCapture(e.pointerId); } catch {}
+    if (pointers.size === 2 && zoomable()) {
+      const [a, b] = [...pointers.values()];
+      pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), s: zoom.s };
+      down = null;
+    } else if (pointers.size === 1) {
+      down = { x: e.clientX, y: e.clientY, panX: zoom.x, panY: zoom.y, moved: false };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomTo(pinch.s * dist / pinch.dist, (a.x + b.x) / 2, (a.y + b.y) / 2, false);
+    } else if (down && zoom.s > 1) {
+      zoom.x = down.panX + (e.clientX - down.x);
+      zoom.y = down.panY + (e.clientY - down.y);
+      if (Math.abs(e.clientX - down.x) + Math.abs(e.clientY - down.y) > 6) down.moved = true;
+      clampPan(); applyZoom(false);
+    }
+  });
+  const endPointer = (e) => {
+    pointers.delete(e.pointerId);
+    if (pinch) { if (pointers.size === 0) pinch = null; down = null; return; }
+    if (e.type === 'pointercancel') { down = null; return; }
     if (!down || !started) return;
     if (tapConsumed) { tapConsumed = false; down = null; return; }   // that tap just turned sound on
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    const wasPan = zoom.s > 1 && down.moved;
     down = null;
-    if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) { dy < 0 ? next() : prev(); }
-    else if (Math.abs(dx) > 80) { dx < 0 ? next() : prev(); }
-    else if (Math.abs(dx) < 10 && Math.abs(dy) < 10) togglePlay();
-  });
-  stage.addEventListener('dblclick', toggleFullscreen);
+    if (wasPan) return;
+    if (zoom.s === 1 && Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) { dy < 0 ? next() : prev(); return; }
+    if (zoom.s === 1 && Math.abs(dx) > 80) { dx < 0 ? next() : prev(); return; }
+    if (Math.abs(dx) >= 10 || Math.abs(dy) >= 10) return;
+    // tap or double tap
+    const now = Date.now();
+    if (now - lastTap < 300) {
+      lastTap = 0; clearTimeout(tapTimer);
+      if (zoomable()) { zoom.s > 1 ? resetZoom() : zoomTo(2.5, e.clientX, e.clientY, true); }
+      else { togglePlay(); toggleFullscreen(); }   // undo the first tap's play/pause, then fullscreen
+      return;
+    }
+    lastTap = now;
+    if (zoomable()) {
+      // wait briefly so a double-tap to zoom doesn't also play/pause
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { lastTap = 0; togglePlay(); }, 260);
+    } else togglePlay();
+  };
+  stage.addEventListener('dragstart', (e) => e.preventDefault());
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  // Wheel: Ctrl/⌘ + wheel or trackpad pinch zooms (and plain wheel while zoomed); otherwise next/previous
   let wheelLock = 0;
   stage.addEventListener('wheel', (e) => {
-    if (!started || Date.now() < wheelLock || Math.abs(e.deltaY) < 30) return;
+    if (!started) return;
+    if ((e.ctrlKey || e.metaKey || zoom.s > 1) && zoomable()) {
+      e.preventDefault();
+      // mouse wheel notches are large (~100): step 1.25x per notch; trackpads send small smooth deltas
+      const f = Math.abs(e.deltaY) >= 40 ? (e.deltaY < 0 ? 1.25 : 0.8) : Math.exp(-e.deltaY * 0.01);
+      zoomTo(zoom.s * f, e.clientX, e.clientY, false);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
+    if (Date.now() < wheelLock || Math.abs(e.deltaY) < 30) return;
     wheelLock = Date.now() + 700;
     e.deltaY > 0 ? next() : prev();
-  }, { passive: true });
+  }, { passive: false });
 
   document.addEventListener('keydown', (e) => {
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
@@ -503,6 +602,8 @@
       case 'r': case 'R': case '0': replay(); break;
       case 'ArrowRight': case 'ArrowDown': case 'n': case 'N': e.preventDefault(); e.shiftKey ? nextFolder() : next(); break;
       case 'g': case 'G': nextFolder(); break;
+      case 'z': case 'Z': resetZoom(); break;
+      case 'Escape': resetZoom(); break;
       case '-': case '_': adjustTime(-0.5); break;
       case '=': case '+': adjustTime(0.5); break;
       case 'ArrowLeft': case 'ArrowUp': case 'p': case 'P': e.preventDefault(); prev(); break;

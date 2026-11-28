@@ -34,7 +34,7 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 ## Public and private media
 
 - Everything under the **public** root (`PUBLIC_MEDIA_PATH`) plays by default to anyone who opens the page, except folders you mark **Hide** in Settings (a hidden folder's subfolders are hidden too).
-- Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The toolbar (a column down the left side) has a blank,
+- Everything under the **private** root (`PRIVATE_MEDIA_PATH`) plays only after the PIN is entered, again minus any hidden folders. The toolbar (a column down the right side) has a blank,
   unlabeled spot at the bottom of the column. Click it to get the PIN prompt, and click it again to lock and go back to public.
   You can choose whether private mode also mixes in the public folders.
 - The **Settings** panel also needs the PIN every time it's opened (unless you're already in private mode).
@@ -70,7 +70,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Pause auto-advance (stay on this item) | Auto | A | |
 | Folder-by-folder ↔ random order | 📁 / 🔀 | O | |
 | Mute / unmute | 🔊 | M | |
-| Fullscreen | ⛶ | F | Double-click |
+| Fullscreen | ⛶ | F | Double-click a playing video |
+| Zoom (images and paused videos) | | Z or Esc resets | Pinch, Ctrl/⌘ + wheel, trackpad pinch, or double-click/double-tap a spot; drag to move around |
 | Settings (PIN) | ⚙ | | |
 
 **Play order.** By default Reelbox picks a random folder and plays everything in it in date order
@@ -84,6 +85,10 @@ folder mode. Private mode uses the same rules.
 in the toolbar change the one that applies to what's on screen (image time while an image shows, the pause after a
 video while a video plays) in 0.5 s steps, for this browser session. The value turns orange while it differs from
 the default, and it resets on page reload or when you save new defaults.
+
+**Zoom.** Images and paused videos can be zoomed up to 800%. While zoomed, the mouse wheel keeps zooming,
+dragging moves around, swipes don't change items, and auto-advance waits until you zoom back out (Z, Esc,
+or double-click/tap). Moving to another item always resets the zoom.
 
 The **timeline** along the bottom always shows how far into the current item you are and how long it runs
 (the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange
