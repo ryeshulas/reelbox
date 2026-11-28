@@ -3,6 +3,7 @@
 services:
   reelbox:
     image: ghcr.io/ryeshulas/reelbox:latest
+    pull_policy: always   # always fetch the newest image on deploy
     container_name: reelbox
     restart: unless-stopped
     ports:
