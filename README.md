@@ -2,7 +2,7 @@
 
 A self-hosted, TikTok-style shuffle player for your own videos and images. Point it at folders, open the web UI, and it plays everything in random order — full screen, with sound.
 
-- No dependencies: Node.js standard library only, small Alpine image
+- Node.js standard library only; the Alpine image adds ffmpeg, exiftool and vips for dates, HEIC and video conversion
 - Public folders play for anyone; private folders and Settings are behind a PIN
 - Plays everything under each root except folders you hide; timing and display options set from the web UI (saved to `/config/settings.json`)
 - Timeline shows elapsed and total time for every video and image
@@ -54,6 +54,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | `CONFIG_DIR` | `/config` | Where settings are saved |
 | `RESCAN_INTERVAL_MINUTES` | `30` | Automatic rescan interval; `0` disables |
 | `SESSION_HOURS` | `12` | Server-side lifetime of a PIN unlock |
+| `HEIC_CACHE_MB` | `2000` | Size cap for converted HEIC photos in `/config/cache/heic` |
+| `MAX_TRANSCODES` | `2` | Video conversions allowed at once (oldest is stopped first) |
 | `AUTH_USER` / `AUTH_PASS` | unset | Optional HTTP basic auth on the whole site |
 
 `/healthz` is always open (no auth) for health checks and reverse proxies.
@@ -66,6 +68,8 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Restart the current video (or image timer) | ↺ | R | |
 | Next / previous | | → ↓ / ← ↑ | Swipe up / down or left / right (finger or mouse drag), mouse wheel |
 | Choose a folder to play | ☰ | L | |
+| Favourite / unfavourite | ♥ | H | |
+| Never show this file again (with Undo) | 🚫 | X | |
 | Rotate 90° clockwise | ⟳ | T | |
 | Download the current file | ⤓ | D | |
 | Save the paused video frame as a JPEG | 📷 | C | |
@@ -77,6 +81,25 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Fullscreen | ⛶ | F | Double-click a playing video |
 | Zoom (images and paused videos) | | Z or Esc resets | Pinch, Ctrl/⌘ + wheel, trackpad pinch, or double-click/double-tap a spot; drag to move around |
 | Settings (PIN) | ⚙ | | |
+
+**Dates.** "Date order" uses the date each photo or video was *taken* (read from its metadata with exiftool),
+falling back to the file's modified date when there isn't one. Dates are read in the background after a scan and
+cached in `/config/cache/meta.json`, so only new or changed files are read again. Settings can switch back to file dates.
+
+**Formats.** HEIC/HEIF photos (iPhone) are converted to JPEG when shown, at up to 3840 px, and cached in
+`/config/cache/heic` (capped by `HEIC_CACHE_MB`, oldest removed first). Videos the browser can't decode (HEVC/H.265
+on most PCs, AVI, WMV, MPEG, some MKV) are converted to H.264 by ffmpeg while they play. The timeline and seeking
+still work, but conversion uses CPU on the server and seeking restarts it. Downloads always give the original file.
+
+**Favourites and hiding.** ♥ marks a favourite; the folder list then shows a **Favourites** entry at the top that
+plays them all in date order. 🚫 hides a single file (with Undo); hidden files are listed in Settings where you can
+show them again. Both are stored in `/config/marks.json`.
+
+**Resume.** Each browser remembers where it was in public mode (folder, item and video position) and picks up there
+on the next visit. Private mode is never remembered. Turn this off in Settings.
+
+**Transitions.** Items fade between each other by default (Settings → Display → Transition). Optional *slow pan &
+zoom* gives photos a gentle Ken Burns movement for the length of their display time.
 
 **Play order.** By default Reelbox picks a random folder and plays everything in it in date order
 (file modified date, oldest first; switch to newest first in Settings). When the folder is finished it picks
@@ -119,8 +142,8 @@ Behaviour notes:
 
 ## Supported formats
 
-- Video: `.mp4 .m4v .mov .webm .mkv .ogv`. The **browser** does the decoding, so H.264/AAC MP4 works everywhere. HEVC/H.265 plays in Safari and in Chrome/Edge on hardware that supports it. MKV generally works in Chrome/Edge but not Safari. Files the browser can't play are skipped automatically.
-- Images: `.jpg .jpeg .png .gif .webp .avif .bmp` (HEIC isn't supported by most browsers).
+- Video: `.mp4 .m4v .mov .webm .mkv .ogv` play directly when the browser can decode them; otherwise (e.g. HEVC on most PCs) the server converts them as they play. `.avi .wmv .asf .flv .mpg .mpeg .ts .m2ts .mts .3gp .vob .divx` are always converted.
+- Images: `.jpg .jpeg .png .gif .webp .avif .bmp`, plus `.heic .heif` (converted to JPEG by the server).
 
 ## Running without Docker
 
