@@ -52,6 +52,7 @@ const DEFAULT_SETTINGS = {
   videoDelay: 2,              // seconds to wait after a video ends
   imageDuration: 8,           // seconds an image is shown
   fit: 'contain',             // contain | cover
+  folderOrder: 'oldest',      // date order inside a folder: oldest | newest
   showInfo: true,             // show file name overlay
 };
 
@@ -147,6 +148,7 @@ function sanitizeSettings(input, base) {
   if ('videoDelay' in input) s.videoDelay = clampNum(input.videoDelay, 0, 3600, base.videoDelay);
   if ('imageDuration' in input) s.imageDuration = clampNum(input.imageDuration, 1, 3600, base.imageDuration);
   if (input.fit === 'contain' || input.fit === 'cover') s.fit = input.fit;
+  if (input.folderOrder === 'oldest' || input.folderOrder === 'newest') s.folderOrder = input.folderOrder;
   return s;
 }
 const sourceKey = (s) => JSON.stringify([s.publicFolders, s.privateFolders, s.includeSubfolders, s.includeVideos, s.includeImages]);
@@ -167,7 +169,7 @@ async function saveSettings() {
 }
 const playerConfig = () => ({
   videoDelay: settings.videoDelay, imageDuration: settings.imageDuration,
-  fit: settings.fit, showInfo: settings.showInfo, pinRequired: !!PIN,
+  fit: settings.fit, showInfo: settings.showInfo, folderOrder: settings.folderOrder, pinRequired: !!PIN,
 });
 
 // ---------- scanning ----------
@@ -185,7 +187,7 @@ async function scan() {
       let entries;
       try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
       catch (e) { log('Cannot read', dir, e.code || e.message); return; }
-      const subdirs = [];
+      const subdirs = [], files = [];
       for (const ent of entries) {
         if (ent.name.startsWith('.')) continue;
         const full = path.join(dir, ent.name);
@@ -200,9 +202,16 @@ async function scan() {
           const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
           if (!t || (t === 'v' && !includeVideos) || (t === 'i' && !includeImages)) continue;
           const rel = toRel(root, full);
-          if (!found.has(rel)) found.set(rel, { id: encId(prefix, rel), t, n: rel, s: prefix });
+          if (!found.has(rel)) files.push({ full, rel, t });
         }
       }
+      // file dates (modified time) for "folder in date order" playback
+      await Promise.all(files.map(async (f) => {
+        let m = 0;
+        try { m = Math.round((await fsp.stat(f.full)).mtimeMs); } catch {}
+        const slash = f.rel.lastIndexOf('/');
+        found.set(f.rel, { id: encId(prefix, f.rel), t: f.t, n: f.rel, s: prefix, d: slash < 0 ? '' : f.rel.slice(0, slash), m });
+      }));
       for (const d of subdirs) await walk(d, depth + 1);
     }
     for (const f of folders) {

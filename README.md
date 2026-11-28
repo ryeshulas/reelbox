@@ -66,9 +66,17 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Restart the current video (or image timer) | ↺ | R | |
 | Next / previous | ⏭ / ⏮ | → ↓ / ← ↑ | Swipe up / down (or left/right), mouse wheel |
 | Pause auto-advance (stay on this item) | Auto | A | |
+| Folder-by-folder ↔ random order | 📁 / 🔀 | O | |
 | Mute / unmute | 🔊 | M | |
 | Fullscreen | ⛶ | F | Double-click |
 | Settings (PIN) | ⚙ | | |
+
+**Play order.** By default Reelbox picks a random folder and plays everything in it in date order
+(file modified date, oldest first; switch to newest first in Settings). When the folder is finished it picks
+another random folder, and every folder plays once before any repeats. Each subfolder counts as its own
+folder. The info line shows the folder and position, e.g. `Vacation 2024 · 3 of 27`. The folder/shuffle
+button (or **O**) switches to fully random order across everything and back. Each page load starts in
+folder mode. Private mode uses the same rules.
 
 The **timeline** along the bottom always shows how far into the current item you are and how long it runs
 (the video's length, or the image display time). Click or drag it to seek. After a video ends it turns orange

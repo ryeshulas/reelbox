@@ -28,6 +28,7 @@
     <button id="btnNext" title="Next (→)"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
     <span class="sep"></span>
     <button id="btnHold" title="Pause / resume auto-advance (A)"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-1.8-4.3L14 10h6V4l-2.4 2.4A8 8 0 0 0 12 4z"/></svg><span class="lbl">Auto</span></button>
+    <button id="btnMode" title="Play order (O)"><svg viewBox="0 0 24 24" id="icoMode"></svg></button>
     <button id="btnMute" title="Mute / unmute (M)"><svg viewBox="0 0 24 24" id="icoMute"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
     <button id="btnFull" title="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
     <button id="btnSettings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
@@ -92,6 +93,13 @@
           <input type="number" id="setVideoDelay" min="0" max="3600" step="0.5"></label>
         <label class="row num">Seconds to show each image
           <input type="number" id="setImageDuration" min="1" max="3600" step="0.5"></label>
+      </section>
+
+      <section>
+        <h3>Play order</h3>
+        <p class="note">By default Reelbox picks a random folder, plays it in date order, then picks another. The folder/shuffle button in the toolbar switches to fully random.</p>
+        <label class="row num">Date order within a folder
+          <select id="setFolderOrder"><option value="oldest">Oldest first</option><option value="newest">Newest first</option></select></label>
       </section>
 
       <section>

@@ -17,6 +17,8 @@
   let timer = null;        // { kind: 'image'|'after', total, remaining, started }
   let seq = 0;             // guards stale async callbacks
   let started = false;
+  let playMode = 'folders';   // 'folders' (one random folder at a time, by date) | 'shuffle'
+  let folderBag = [];          // folders not yet played this round
   let autoMuted = false;   // muted only because the browser blocked sound before any interaction
   let muted = false;
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
@@ -118,12 +120,52 @@
   }
 
   // ---------- queue ----------
+  function folderOf(it) { return it.d || ''; }
+  function sortByDate(list) {
+    const dir = config.folderOrder === 'newest' ? -1 : 1;
+    return list.slice().sort((a, b) => (a.m - b.m) * dir || a.n.localeCompare(b.n, undefined, { numeric: true }));
+  }
+  function itemsInFolder(f) { return sortByDate(items.filter((it) => folderOf(it) === f)); }
+  function pickFolder(avoid) {
+    if (!folderBag.length) folderBag = shuffle([...new Set(items.map(folderOf))]);
+    if (folderBag.length > 1 && folderBag[folderBag.length - 1] === avoid) folderBag.unshift(folderBag.pop());
+    return folderBag.pop();
+  }
+  // Append the next batch to the play queue
   function extendQueue() {
     if (!items.length) return;
-    const batch = shuffle(items);
     const last = queue[queue.length - 1];
+    if (playMode === 'folders') {
+      const f = pickFolder(last ? folderOf(last) : null);
+      queue = queue.concat(itemsInFolder(f));
+      return;
+    }
+    const batch = shuffle(items);
     if (last && batch.length > 1 && batch[0].id === last.id) batch.push(batch.shift());
     queue = queue.concat(batch);
+  }
+  // Keep history up to the current item, then queue what comes next. In folder
+  // mode, finish the current folder (in date order) before moving on.
+  function rebuildAhead() {
+    queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
+    if (playMode === 'folders' && cur) {
+      const f = folderOf(cur);
+      const list = itemsInFolder(f);
+      const at = list.findIndex((it) => it.id === cur.id);
+      if (at >= 0) {
+        queue = queue.concat(list.slice(at + 1));
+        folderBag = folderBag.filter((x) => x !== f);
+        if (at + 1 < list.length) return;
+      }
+    }
+    extendQueue();
+  }
+  function setPlayMode(m) {
+    playMode = m;
+    folderBag = [];
+    rebuildAhead();
+    updateButtons(); updateInfo();
+    toast(m === 'folders' ? 'Playing folder by folder, by date' : 'Playing everything at random', 1800);
   }
 
   // ---------- playback ----------
@@ -305,6 +347,8 @@
   requestAnimationFrame(frame);
 
   // ---------- UI updates ----------
+  const FOLDER_ICON = '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>';
+  const SHUFFLE_ICON = '<path d="M17 3l4 4-4 4V8h-2.6l-7 8H4v-2h2.4l7-8H17zm0 10l4 4-4 4v-3h-3.6l-2-2.3 1.4-1.6 1.5 1.9H17zM4 8V6h3.4l2 2.3-1.3 1.6L6.5 8z"/>';
   const PLAY_PATH = 'M7 4v16l13-8z';
   const PAUSE_PATH = 'M7 4h4v16H7zM13 4h4v16h-4z';
   const SOUND_PATH = 'M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z';
@@ -316,13 +360,21 @@
     $('icoPlay').innerHTML = `<path d="${playing ? PAUSE_PATH : PLAY_PATH}"/>`;
     $('icoMute').innerHTML = `<path d="${muted || autoMuted ? MUTE_PATH : SOUND_PATH}"/>`;
     $('btnHold').classList.toggle('off', hold);
+    $('icoMode').innerHTML = playMode === 'shuffle' ? SHUFFLE_ICON : FOLDER_ICON;
+    $('btnMode').title = playMode === 'shuffle' ? 'Random order — switch to folder by folder (O)' : 'Folder by folder, by date — switch to random (O)';
     document.body.classList.toggle('paused', !playing);
   }
   function updateInfo() {
     if (!cur) return;
     const parts = cur.n.split('/');
     $('infoName').textContent = parts.pop();
-    $('infoPos').textContent = parts.join('/');
+    let pos = parts.join('/');
+    if (playMode === 'folders') {
+      const list = items.filter((it) => folderOf(it) === folderOf(cur));
+      const idx = sortByDate(list).findIndex((it) => it.id === cur.id);
+      if (idx >= 0) pos += `${pos ? ' · ' : ''}${idx + 1} of ${list.length}`;
+    }
+    $('infoPos').textContent = pos;
   }
   function applyDisplay() {
     document.body.classList.toggle('cover', config.fit === 'cover');
@@ -364,6 +416,7 @@
   $('btnReplay').onclick = replay;
   $('btnHold').onclick = () => { setHold(!hold); toast(hold ? 'Auto-advance paused' : 'Auto-advance on', 1200); };
   $('btnMute').onclick = () => setMuted(!muted);
+  $('btnMode').onclick = () => setPlayMode(playMode === 'folders' ? 'shuffle' : 'folders');
   $('btnFull').onclick = toggleFullscreen;
   $('btnSettings').onclick = openSettings;
 
@@ -404,6 +457,7 @@
       case 'ArrowLeft': case 'ArrowUp': case 'p': case 'P': e.preventDefault(); prev(); break;
       case 'a': case 'A': $('btnHold').click(); break;
       case 'm': case 'M': setMuted(!muted); break;
+      case 'o': case 'O': $('btnMode').click(); break;
       case 'f': case 'F': toggleFullscreen(); break;
     }
   });
@@ -417,6 +471,7 @@
     try {
       const lib = await fetchLibrary(-1);
       items = lib.items || []; libVersion = lib.version; libScanning = lib.scanning;
+      folderBag = [];
     } catch (e) {
       if (e.status === 401 && mode === 'private') { authToken = null; mode = 'public'; return switchLibrary(); }
       items = [];
@@ -435,8 +490,8 @@
       if (lib.items) {
         libVersion = lib.version; items = lib.items;
         if (started) {
-          queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
-          extendQueue();
+          folderBag = [];
+          rebuildAhead();
           if (!cur && items.length) show(qi + 1);
         }
       }
@@ -480,6 +535,7 @@
     $('setImages').checked = s.includeImages;
     $('setInfo').checked = s.showInfo;
     $('setFit').value = s.fit;
+    $('setFolderOrder').value = s.folderOrder;
     $('setPrivateIncludesPublic').checked = s.privateIncludesPublic;
     document.querySelectorAll('.picker').forEach((el) => initPicker(el));
     $('settings').hidden = false;
@@ -565,12 +621,15 @@
       includeImages: $('setImages').checked,
       showInfo: $('setInfo').checked,
       fit: $('setFit').value,
+      folderOrder: $('setFolderOrder').value,
       privateIncludesPublic: $('setPrivateIncludesPublic').checked,
     };
     let saved;
     try { saved = await api('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
     catch (e) { toast('Save failed: ' + e.message, 4000); return; }
-    config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo };
+    const orderChanged = config.folderOrder !== saved.folderOrder;
+    config = { ...config, videoDelay: saved.videoDelay, imageDuration: saved.imageDuration, fit: saved.fit, showInfo: saved.showInfo, folderOrder: saved.folderOrder };
+    if (orderChanged) { rebuildAhead(); updateInfo(); }
     applyDisplay();
     await closeSettings();
     if (sourcesOf(saved) === draftSources) { toast('Saved', 1200); return; }
