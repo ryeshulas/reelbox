@@ -3,6 +3,10 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.0.1 — 2026-11-27
+
+- File name and folder path are always shown (no longer fade out), in a smaller font
+
 ## 1.0.0 — 2026-11-27
 
 First tracked version. Includes everything built so far:

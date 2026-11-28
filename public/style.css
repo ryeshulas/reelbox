@@ -15,10 +15,10 @@ body.cover #video, body.cover #image { object-fit: cover; }
   font-size: 40px; }
 #centerIcon.show { opacity: 1; transition: none; }
 
-#info { position: fixed; left: 16px; bottom: 44px; right: 70px; display: flex; gap: 12px; align-items: baseline;
+#info { position: fixed; left: 16px; bottom: 40px; right: 70px; display: flex; gap: 10px; align-items: baseline;
   text-shadow: 0 1px 3px #000; pointer-events: none; transition: opacity .3s; }
-#infoName { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#infoPos { opacity: .7; font-size: 13px; white-space: nowrap; }
+#infoName { font-size: 12px; font-weight: 600; flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#infoPos { opacity: .75; font-size: 11px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.noinfo #info { display: none; }
 
 #holdBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(255,170,0,.9);
@@ -151,7 +151,6 @@ body.idle { cursor: none; }
 body.zoomed #stage { cursor: grab; }
 body.zoomed #stage:active { cursor: grabbing; }
 
-body.idle #info { opacity: 0; }
 #folderPanel { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 20; display: flex; justify-content: flex-end; }
 #folderPanel[hidden] { display: none; }
 .folderSearch { padding: 12px 20px; border-bottom: 1px solid #222; }
