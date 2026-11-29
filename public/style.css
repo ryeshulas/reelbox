@@ -197,9 +197,9 @@ body.kbpause #image.kb { animation-play-state: paused; }
 #moreMenu svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 #moreMenu kbd { margin-left: auto; font: 11px system-ui; opacity: .5; border: 1px solid #555; border-radius: 4px; padding: 0 5px; }
 .mSpeed { flex-wrap: wrap; }
-#speedBtns { display: flex; gap: 3px; margin-left: auto; }
-#speedBtns button { background: #222; border: 1px solid #333; border-radius: 6px; padding: 3px 7px; font-size: 12px; }
-#speedBtns button.on { background: #fff; color: #000; border-color: #fff; }
+#speedBtns, #typeBtns { display: flex; gap: 3px; margin-left: auto; }
+#speedBtns button, #typeBtns button { background: #222; border: 1px solid #333; border-radius: 6px; padding: 3px 7px; font-size: 12px; }
+#speedBtns button.on, #typeBtns button.on { background: #fff; color: #000; border-color: #fff; }
 
 /* Details display: left column on desktop, bottom sheet on phones (media pushed up) */
 #details { --dalpha: .75; position: fixed; z-index: 4; left: 0; top: 0; bottom: 34px; width: 270px;
@@ -265,3 +265,6 @@ body.detailsOn #info, body.detailsOn #clock { left: 286px; }
 .nameAdd input { flex: 1; background: #0d0d0d; color: #eee; border: 1px solid #333; border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 13px; }
 #btnImmichPreset { font-size: 12px; margin-top: 4px; }
 #btnImmichPreset[hidden] { display: none; }
+#typeBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(156,204,255,.92); color: #0c2340; padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 12px; z-index: 3; }
+#typeBadge[hidden] { display: none; }
+body:has(#holdBadge:not([hidden])) #typeBadge { top: 50px; }

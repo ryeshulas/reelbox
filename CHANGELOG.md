@@ -3,6 +3,11 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.6.0 — 2026-11-28
+
+- ⋯ → Show: Both / Photos / Videos (or V) limits playback to photos or videos for the current session only;
+  a reload or new visit plays both again
+
 ## 1.5.0 — 2026-11-28
 
 - Hidden folders list starts collapsed ("🚫 N hidden folders ▸"), groups entries under their parent folder, and has a

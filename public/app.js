@@ -28,7 +28,8 @@
   try { muted = localStorage.getItem('reelbox.muted') === '1'; } catch {}
 
   let favs = new Set();
-  let rawItems = [];        // library as received, before Live Photo / burst filtering     // favourite ids in the current library
+  let rawItems = [];
+  let typeFilter = 'both';  // this session only: both | images | videos (never saved)        // library as received, before Live Photo / burst filtering     // favourite ids in the current library
   let tc = null;            // { offset, duration } while the current video is a server-transcoded stream
   let target = null;        // index being faded to (fade transition in progress)
   const withParams = (u, q) => u + (u.includes('?') ? '&' : '?') + q;
@@ -146,8 +147,12 @@
     const ids = new Set(byId.keys());
     // a Live Photo clip usually has no date of its own: give it its photo's date taken so it sorts in place
     let list = raw.map((it) => (it.lp && !it.c && byId.get(it.lp) && byId.get(it.lp).c ? { ...it, c: byId.get(it.lp).c } : it));
-    if (config.liveMode === 'motion') list = list.filter((it) => !(it.lv && ids.has(it.lv)));   // play the clip instead of the still
-    else if (config.liveMode === 'still') list = list.filter((it) => !(it.lp && ids.has(it.lp)));   // drop the clip
+    // Live Photos: photos-only shows the still, videos-only leaves the clips out (they're photos really)
+    const live = typeFilter === 'images' ? 'still' : typeFilter === 'videos' ? 'still' : config.liveMode;
+    if (live === 'motion') list = list.filter((it) => !(it.lv && ids.has(it.lv)));   // play the clip instead of the still
+    else if (live === 'still') list = list.filter((it) => !(it.lp && ids.has(it.lp)));   // drop the clip
+    if (typeFilter === 'images') list = list.filter((it) => it.t === 'i');
+    else if (typeFilter === 'videos') list = list.filter((it) => it.t === 'v');
     const gap = Number(config.burstSeconds) || 0;
     if (gap > 0) {
       // photos taken within `gap` seconds of the previous photo in the same folder belong to one burst: keep the first
@@ -584,6 +589,7 @@
   $('mCast').onclick = castClick;
   $('mInstall').onclick = installApp;
   document.querySelectorAll('#speedBtns button').forEach((b) => { b.onclick = () => setSpeed(Number(b.dataset.v)); });
+  document.querySelectorAll('#typeBtns button').forEach((b) => { b.onclick = () => setTypeFilter(b.dataset.v); });
   $('btnCloseDetails').onclick = () => setDetails(false);
   $('btnFav').onclick = toggleFav;
   $('btnHide').onclick = hideCurrent;
@@ -602,6 +608,22 @@
   function toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+
+  // ---------- photos / videos only (this session) ----------
+  function setTypeFilter(v) {
+    typeFilter = v;
+    document.querySelectorAll('#typeBtns button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    $('typeBadge').hidden = v === 'both';
+    $('typeBadge').textContent = v === 'images' ? 'Photos only' : 'Videos only';
+    items = prepareItems(rawItems);
+    folderBag = [];
+    const keep = cur && items.some((it) => it.id === cur.id);
+    if (keep) rebuildAhead();
+    else { queue = qi >= 0 ? queue.slice(0, qi + 1) : []; extendQueue(); }
+    if (!items.length) { clearStage(); $('emptyMsg').textContent = v === 'images' ? 'No photos to show here.' : v === 'videos' ? 'No videos to play here.' : 'Nothing to play yet — open Settings to choose folders.'; }
+    else if (!keep) show(qi + 1, true);
+    toast(v === 'both' ? 'Playing photos and videos' : v === 'images' ? 'Photos only, until you reload' : 'Videos only, until you reload', 1800);
   }
 
   // ---------- ⋯ More menu ----------
@@ -1065,6 +1087,7 @@
       case 'l': case 'L': openFolders(); break;
       case '/': e.preventDefault(); openFolders(); $('folderFilter').focus(); break;
       case 'i': case 'I': toggleDetails(); break;
+      case 'v': case 'V': setTypeFilter(typeFilter === 'both' ? 'images' : typeFilter === 'images' ? 'videos' : 'both'); break;
       case '[': stepSpeed(-1); break;
       case ']': stepSpeed(1); break;
       case 't': case 'T': rotate(); break;

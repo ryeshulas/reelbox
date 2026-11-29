@@ -128,6 +128,7 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | More: details, speed, cast | ⋯ | | |
 | Show / hide details | ⋯ → Show details, or ✕ on the details | I | |
 | Playback speed | ⋯ → Speed | [ / ] | |
+| Photos only / videos only (this session) | ⋯ → Show | V | |
 | Search folders and files | ☰ | / | |
 | Download the current file | ⤓ | D | |
 | Save the paused video frame as a JPEG | 📷 | C | |
