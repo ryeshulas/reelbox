@@ -3,6 +3,11 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.7.1 — 2026-12-08
+
+- Fix: files were left open when a download was cut short (skipping or seeking a video), which on a NAS share
+  could block deleting or moving those files until Reelbox restarted
+
 ## 1.7.0 — 2026-12-08
 
 - Folder list: "After this folder: Any folder / Stay inside it". Stay inside keeps playback within the folder you

@@ -7,6 +7,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const { pipeline } = require('stream');
 const media = require('./media');
 const immich = require('./immich');
 const convert = require('./convert');
@@ -434,11 +435,13 @@ async function serveFile(req, res, abs, type, cache, extra = {}) {
     }
     res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
     if (req.method === 'HEAD') return res.end();
-    return fs.createReadStream(abs, { start, end }).on('error', () => res.destroy()).pipe(res);
+    // pipeline() closes the file as soon as the browser stops downloading (skipping, seeking), so no handle
+    // is left open on the NAS share, which would block deleting or moving the file there
+    return pipeline(fs.createReadStream(abs, { start, end }), res, () => {});
   }
   res.writeHead(200, { ...headers, 'Content-Length': size });
   if (req.method === 'HEAD') return res.end();
-  fs.createReadStream(abs).on('error', () => res.destroy()).pipe(res);
+  pipeline(fs.createReadStream(abs), res, () => {});
 }
 
 // ---------- optional basic auth ----------

@@ -1,6 +1,6 @@
 {
   "name": "reelbox",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Shuffle-play your own videos and images in a TikTok-style web player",
   "main": "server.js",
   "scripts": {
