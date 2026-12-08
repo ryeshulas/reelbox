@@ -26,6 +26,7 @@
   <div id="info"><span id="infoName"></span><span id="infoPos"></span></div>
   <div id="holdBadge" hidden>Auto-advance paused</div>
   <div id="typeBadge" hidden></div>
+  <div id="scopeBadge" hidden><span id="scopeLabel"></span><button id="scopeClear" type="button" title="Play from all folders again">✕</button></div>
   <div id="toast" hidden></div>
 
   <nav id="controls" aria-label="Player controls">
@@ -109,6 +110,8 @@
         <h2>Folders</h2>
         <button id="btnCloseFolders" class="ghost" title="Close">✕</button>
       </header>
+      <div class="afterRow">After this folder:
+        <span id="afterBtns"><button data-v="any" type="button">Any folder</button><button data-v="stay" type="button">Stay inside it</button></span></div>
       <div class="folderSearch"><input id="folderFilter" type="search" placeholder="Search folders and files…" autocomplete="off"></div>
       <ul id="folderList"></ul>
     </div>

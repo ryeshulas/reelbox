@@ -29,6 +29,9 @@
 
   let favs = new Set();
   let rawItems = [];
+  let scope = null;         // folder path playback stays inside ('' = top level), or null for anywhere
+  let stayInside = false;
+  try { stayInside = localStorage.getItem('reelbox.stayInside') === '1'; } catch {}
   let typeFilter = 'both';  // this session only: both | images | videos (never saved)        // library as received, before Live Photo / burst filtering     // favourite ids in the current library
   let tc = null;            // { offset, duration } while the current video is a server-transcoded stream
   let target = null;        // index being faded to (fade transition in progress)
@@ -177,8 +180,11 @@
     return list.slice().sort((a, b) => (dateOf(a) - dateOf(b)) * dir || a.n.localeCompare(b.n, undefined, { numeric: true }));
   }
   function itemsInFolder(f) { return sortByDate(items.filter((it) => folderOf(it) === f)); }
+  // Inside the chosen folder (itself or any subfolder) when playback is staying inside one
+  const inScope = (it) => scope === null || scope === '' || folderOf(it) === scope || folderOf(it).startsWith(scope + '/');
+  const scoped = () => (scope === null ? items : items.filter(inScope));
   function pickFolder(avoid) {
-    if (!folderBag.length) folderBag = shuffle([...new Set(items.map(folderOf))]);
+    if (!folderBag.length) folderBag = shuffle([...new Set(scoped().map(folderOf))]);
     if (folderBag.length > 1 && folderBag[folderBag.length - 1] === avoid) folderBag.unshift(folderBag.pop());
     return folderBag.pop();
   }
@@ -191,7 +197,7 @@
       queue = queue.concat(itemsInFolder(f));
       return;
     }
-    const batch = shuffle(items);
+    const batch = shuffle(scoped());
     if (last && batch.length > 1 && batch[0].id === last.id) batch.push(batch.shift());
     queue = queue.concat(batch);
   }
@@ -1204,6 +1210,7 @@
   function playList(list, label) {
     if (!list.length) return;
     playMode = 'folders';
+    setScope(null, true);
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
     queue = queue.concat(sortByDate(list));
     closeFolders();
@@ -1214,6 +1221,7 @@
   function playOrdered(list, label) {
     if (!list.length) return;
     playMode = 'folders';
+    setScope(null, true);
     queue = (qi >= 0 ? queue.slice(0, qi + 1) : []).concat(list);
     closeFolders(); show(qi + 1);
     if (label) toast(label, 1400);
@@ -1226,13 +1234,38 @@
   function playFavourites() { playList(items.filter((it) => favs.has(it.id)), 'Playing favourites'); }
   function playFolder(f) {
     playMode = 'folders';
+    setScope(stayInside ? f : null, true);
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
     queue = queue.concat(itemsInFolder(f));
-    folderBag = folderBag.filter((x) => x !== f);
+    folderBag = [];
+    if (scope !== null) folderBag = shuffle([...new Set(scoped().map(folderOf))].filter((x) => x !== f));
+    else folderBag = folderBag.filter((x) => x !== f);
     closeFolders();
+    if (queue.length <= qi + 1) extendQueue();   // a folder that only holds subfolders: start with one of them
     show(qi + 1);
   }
+  // Stay inside a folder, or (null) play from anywhere again
+  function setScope(f, quiet) {
+    scope = f;
+    const badge = $('scopeBadge');
+    badge.hidden = scope === null;
+    if (scope !== null) $('scopeLabel').textContent = 'In: ' + (scope ? scope.split('/').join(' › ') : 'top level');
+    if (!quiet) {
+      folderBag = [];
+      rebuildAhead();
+      toast(scope === null ? 'Playing from all folders' : 'Staying inside this folder', 1400);
+    }
+  }
+  $('scopeClear').onclick = (e) => { e.stopPropagation(); setScope(null); };
+  function setStayInside(v) {
+    stayInside = v;
+    try { localStorage.setItem('reelbox.stayInside', v ? '1' : '0'); } catch {}
+    document.querySelectorAll('#afterBtns button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'stay') === v));
+    renderFolders();
+  }
+  document.querySelectorAll('#afterBtns button').forEach((b) => { b.onclick = () => setStayInside(b.dataset.v === 'stay'); });
   function openFolders() {
+    document.querySelectorAll('#afterBtns button').forEach((b) => b.classList.toggle('on', (b.dataset.v === 'stay') === stayInside));
     $('folderFilter').value = '';
     openTree = new Set();
     renderFolders();
@@ -1270,9 +1303,10 @@
       if (node.total !== undefined && node.total !== node.count) n.title = `${node.count} here, ${node.total} including subfolders`;
       b.append('📁 ', name, n);
       // folders with media play; folders that only hold subfolders expand instead
-      b.onclick = () => node.count ? playFolder(node.path)
+      b.onclick = () => (node.count || (stayInside && hasKids)) ? playFolder(node.path)
         : (hasKids && (openTree.has(node.path) ? openTree.delete(node.path) : openTree.add(node.path), renderFolders()));
       if (!node.count) b.classList.add('empty');
+      if (stayInside && hasKids) n.textContent = node.total;   // the whole folder plays
       li.append(tog, b); ul.appendChild(li);
     }
 

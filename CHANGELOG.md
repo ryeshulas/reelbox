@@ -3,6 +3,13 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.7.0 — 2026-12-08
+
+- Folder list: "After this folder: Any folder / Stay inside it". Stay inside keeps playback within the folder you
+  picked (it and all its subfolders, each subfolder in date order, picked at random), then starts over; a label at
+  the top shows where you are, with ✕ to play from all folders again. In this mode a folder that only holds
+  subfolders can be picked directly. Next-folder and random order also stay inside it. The choice is remembered per device.
+
 ## 1.6.0 — 2026-11-28
 
 - ⋯ → Show: Both / Photos / Videos (or V) limits playback to photos or videos for the current session only;

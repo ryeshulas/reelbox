@@ -268,3 +268,16 @@ body.detailsOn #info, body.detailsOn #clock { left: 286px; }
 #typeBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(156,204,255,.92); color: #0c2340; padding: 5px 12px; border-radius: 999px; font-weight: 600; font-size: 12px; z-index: 3; }
 #typeBadge[hidden] { display: none; }
 body:has(#holdBadge:not([hidden])) #typeBadge { top: 50px; }
+
+.afterRow { display: flex; align-items: center; gap: 8px; padding: 10px 20px 0; font-size: 13px; opacity: .9; flex-wrap: wrap; }
+#afterBtns { display: flex; gap: 4px; }
+#afterBtns button { background: #222; border: 1px solid #333; border-radius: 6px; padding: 4px 10px; font-size: 12px; }
+#afterBtns button.on { background: #fff; color: #000; border-color: #fff; }
+#scopeBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 4px;
+  background: rgba(181,240,160,.92); color: #173404; padding: 4px 6px 4px 12px; border-radius: 999px; font-weight: 600; font-size: 12px; max-width: 70vw; }
+#scopeBadge[hidden] { display: none; }
+#scopeLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scopeClear { background: none; border: 0; color: inherit; font-size: 12px; padding: 0 6px; cursor: pointer; }
+body:has(#typeBadge:not([hidden])) #scopeBadge { top: 50px; }
+body:has(#holdBadge:not([hidden])) #scopeBadge { top: 50px; }
+body:has(#holdBadge:not([hidden])):has(#typeBadge:not([hidden])) #scopeBadge { top: 84px; }

@@ -180,7 +180,7 @@ or double-click/tap). Moving to another item always resets the zoom.
 swiping or the mouse wheel rather than buttons. The ☰ button lists every folder in the current mode (public, or
 private once unlocked) as a tree that starts collapsed; ▸ expands a folder, and an orange dot marks the
 collapsed folder that contains what's playing now. Pick one to start it from the beginning in date order;
-random folders follow when it finishes. Type in the filter box to narrow a long list.
+random folders follow when it finishes. Set **After this folder** to *Stay inside it* to keep playback within the chosen folder and its subfolders instead (a label at the top shows it; ✕ returns to all folders). Type in the filter box to narrow a long list.
 
 **Rotate, download, capture.** Rotate turns the current image or video 90° at a time (resets on the next item;
 it only changes the view, not the file). Download saves the original file with its own name. The camera button
