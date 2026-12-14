@@ -3,6 +3,14 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.8.0 — 2026-12-14
+
+- Phones: a short toolbar (Folders, Favourite, Settings, Menu); Menu opens a labelled panel with every action,
+  grouped as Playback, This item and Screen, plus wait time, video speed and photos/videos
+- Press and hold a toolbar button on a touch screen to see its name, without pressing it
+- Folder list: ▶ on any folder that has folders inside plays it with everything inside, so you can start at a year
+  without digging down to a month (with "Any folder", playback moves on once that whole folder has played)
+
 ## 1.7.1 — 2026-12-08
 
 - Fix: files were left open when a download was cut short (skipping or seeking a video), which on a NAS share

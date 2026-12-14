@@ -172,6 +172,10 @@ in the toolbar change the one that applies to what's on screen (image time while
 video while a video plays) in 0.5 s steps, for this browser session. The value turns orange while it differs from
 the default, and it resets on page reload or when you save new defaults.
 
+**On phones** the toolbar is short: Folders, Favourite, Settings and **Menu**. Menu opens a panel with every action
+by name (Playback, This item, Screen), plus wait time, video speed and photos/videos. On any touch screen, press and
+hold a toolbar button to see its name without pressing it.
+
 **Zoom.** Images and paused videos can be zoomed up to 800%. While zoomed, the mouse wheel keeps zooming,
 dragging moves around, swipes don't change items, and auto-advance waits until you zoom back out (Z, Esc,
 or double-click/tap). Moving to another item always resets the zoom.

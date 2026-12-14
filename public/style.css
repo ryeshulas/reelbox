@@ -281,3 +281,38 @@ body:has(#holdBadge:not([hidden])) #typeBadge { top: 50px; }
 body:has(#typeBadge:not([hidden])) #scopeBadge { top: 50px; }
 body:has(#holdBadge:not([hidden])) #scopeBadge { top: 50px; }
 body:has(#holdBadge:not([hidden])):has(#typeBadge:not([hidden])) #scopeBadge { top: 84px; }
+
+/* press-and-hold names */
+#tip { position: fixed; z-index: 50; background: rgba(20,20,20,.96); color: #fff; border: 1px solid #444; border-radius: 8px;
+  padding: 6px 10px; font-size: 13px; max-width: 70vw; pointer-events: none; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
+#tip[hidden] { display: none; }
+#controls, #folderList { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* parent folders: play everything inside */
+#folderList .playAll { flex: none; background: none; border: 0; color: #9cf; padding: 0 16px; font-size: 13px; }
+#folderList .playAll:hover { background: #2a2a2a; }
+
+/* labelled menu (phones) */
+#btnMenu { display: none; }
+#sheet { position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,.5); display: flex; align-items: flex-end; justify-content: center; }
+#sheet[hidden] { display: none; }
+.sheetCard { width: min(560px, 100%); max-height: 86vh; overflow-y: auto; background: #181818; border-radius: 16px 16px 0 0;
+  padding: 6px 14px calc(16px + env(safe-area-inset-bottom)); }
+.sheetHead { display: flex; align-items: center; justify-content: space-between; padding: 8px 2px; font-weight: 600; font-size: 16px; position: sticky; top: 0; background: #181818; }
+#sheetClose { background: none; border: 0; font-size: 16px; padding: 4px 8px; }
+.sheetCard h4 { margin: 12px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; opacity: .55; font-weight: 600; }
+.sheetGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sheetBtn { display: flex; align-items: center; gap: 10px; text-align: left; background: #222; border: 1px solid #2c2c2c; border-radius: 10px; padding: 10px; font-size: 14px; min-height: 46px; }
+.sheetBtn:disabled { opacity: .35; }
+.sheetBtn svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+.sheetRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 14px; flex-wrap: wrap; }
+.sheetSeg { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.sheetSeg button { background: #222; border: 1px solid #333; border-radius: 8px; padding: 6px 10px; font-size: 13px; min-width: 36px; }
+.sheetSeg button.on { background: #fff; color: #000; border-color: #fff; }
+.sheetSeg b { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (max-width: 700px), (max-height: 500px) {
+  /* phones: a short toolbar; everything else is in the labelled menu */
+  #controls > button:not(#btnFolders):not(#btnFav):not(#btnSettings):not(#btnMenu), #controls #timeAdj, #controls .sep { display: none !important; }
+  #controls { display: flex !important; flex-direction: column; }
+  #controls #btnMenu { display: flex; }
+}

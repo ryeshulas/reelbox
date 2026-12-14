@@ -31,6 +31,7 @@
   let rawItems = [];
   let scope = null;         // folder path playback stays inside ('' = top level), or null for anywhere
   let stayInside = false;
+  let scopeAuto = false;     // scope set by ▶ in 'Any folder' mode: lasts until that folder tree has played once
   try { stayInside = localStorage.getItem('reelbox.stayInside') === '1'; } catch {}
   let typeFilter = 'both';  // this session only: both | images | videos (never saved)        // library as received, before Live Photo / burst filtering     // favourite ids in the current library
   let tc = null;            // { offset, duration } while the current video is a server-transcoded stream
@@ -184,7 +185,10 @@
   const inScope = (it) => scope === null || scope === '' || folderOf(it) === scope || folderOf(it).startsWith(scope + '/');
   const scoped = () => (scope === null ? items : items.filter(inScope));
   function pickFolder(avoid) {
-    if (!folderBag.length) folderBag = shuffle([...new Set(scoped().map(folderOf))]);
+    if (!folderBag.length) {
+      if (scopeAuto && scope !== null) setScope(null, true);   // the chosen folder tree is done: move on anywhere
+      folderBag = shuffle([...new Set(scoped().map(folderOf))]);
+    }
     if (folderBag.length > 1 && folderBag[folderBag.length - 1] === avoid) folderBag.unshift(folderBag.pop());
     return folderBag.pop();
   }
@@ -880,6 +884,110 @@
   $('sleepScreen').addEventListener('click', () => { wokeUntil = Date.now() + 15 * 60000; tickClock(); toast('Awake for 15 minutes', 1800); });
   setInterval(tickClock, 10000);
 
+  // ---------- labelled menu (phones) ----------
+  function sheetSpec() {
+    const vPaused = cur && cur.t === 'v' && video.paused;
+    return [
+      ['Playback', [
+        ['btnReplay', 'Restart this item', replay],
+        ['btnNextFolder', 'Next random folder', nextFolder, playMode !== 'folders'],
+        ['btnHold', hold ? 'Resume auto-advance' : 'Pause auto-advance', () => $('btnHold').click()],
+        ['btnMode', playMode === 'folders' ? 'Play in random order' : 'Play folder by folder', () => $('btnMode').click()],
+        ['btnMute', muted || autoMuted ? 'Unmute' : 'Mute', () => { if (muted || autoMuted) { unlockSound(); setMuted(false); } else setMuted(true); }],
+      ]],
+      ['This item', [
+        ['btnFav', cur && favs.has(cur.id) ? 'Remove from favourites' : 'Add to favourites', toggleFav, !cur],
+        ['btnHide', 'Never show this file', hideCurrent, !cur],
+        ['btnRotate', 'Rotate 90°', rotate, !cur],
+        ['btnDownload', 'Download', downloadCurrent, !cur],
+        ['btnCapture', 'Save paused frame', captureFrame, !vPaused],
+        ['mDetails', detailsOn ? 'Hide details' : 'Show details', toggleDetails, !cur],
+      ]],
+      ['Screen', [
+        ['btnFull', document.fullscreenElement ? 'Exit full screen' : 'Full screen', toggleFullscreen],
+        ['mCast', casting() ? 'Stop casting' : 'Cast to TV', castClick],
+        ['mInstall', 'Install as app', installApp],
+        ['btnSettings', 'Settings', openSettings],
+      ]],
+    ];
+  }
+  function seg(label, opts, current, onPick) {
+    const row = document.createElement('div'); row.className = 'sheetRow';
+    const l = document.createElement('span'); l.textContent = label; row.appendChild(l);
+    const g = document.createElement('span'); g.className = 'sheetSeg';
+    opts.forEach(([v, t]) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.classList.toggle('on', v === current);
+      b.onclick = () => { onPick(v); renderSheet(); };
+      g.appendChild(b);
+    });
+    row.appendChild(g); return row;
+  }
+  function renderSheet() {
+    const body = $('sheetBody'); body.innerHTML = '';
+    sheetSpec().forEach(([title, list], si) => {
+      const h = document.createElement('h4'); h.textContent = title; body.appendChild(h);
+      const grid = document.createElement('div'); grid.className = 'sheetGrid';
+      list.forEach(([src, label, fn, disabled]) => {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'sheetBtn'; b.disabled = !!disabled;
+        const svg = $(src) && $(src).querySelector('svg');
+        if (svg) b.appendChild(svg.cloneNode(true));
+        const t = document.createElement('span'); t.textContent = label; b.appendChild(t);
+        b.onclick = () => { closeSheet(); fn(); };
+        grid.appendChild(b);
+      });
+      body.appendChild(grid);
+      if (si === 0) {
+        // wait time and speed stay open while you adjust them
+        const isVideo = cur && cur.t === 'v';
+        const row = document.createElement('div'); row.className = 'sheetRow';
+        const l = document.createElement('span'); l.textContent = isVideo ? 'Wait after videos' : 'Show each photo for'; row.appendChild(l);
+        const g = document.createElement('span'); g.className = 'sheetSeg';
+        const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.onclick = () => { adjustTime(-0.5); renderSheet(); };
+        const val = document.createElement('b'); val.textContent = $('timeVal').textContent;
+        const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.onclick = () => { adjustTime(0.5); renderSheet(); };
+        g.append(minus, val, plus); row.appendChild(g); body.appendChild(row);
+        body.appendChild(seg('Video speed', SPEEDS.map((v) => [v, v === 0.25 ? '¼×' : v === 0.5 ? '½×' : v === 1.25 ? '1¼×' : v === 1.5 ? '1½×' : v + '×']), speed, setSpeed));
+      }
+      if (si === 2) body.appendChild(seg('Show', [['both', 'Both'], ['images', 'Photos'], ['videos', 'Videos']], typeFilter, setTypeFilter));
+    });
+  }
+  function openSheet() { $('tip').hidden = true; renderSheet(); $('sheet').hidden = false; }
+  function closeSheet() { $('sheet').hidden = true; }
+  $('btnMenu').onclick = () => ($('sheet').hidden ? openSheet() : closeSheet());
+  $('sheetClose').onclick = closeSheet;
+  $('sheet').addEventListener('pointerdown', (e) => { if (e.target.id === 'sheet') closeSheet(); });
+
+  // ---------- press and hold a button to see its name (touch screens) ----------
+  let lpTimer = null, lpFired = false, tipTimer = null;
+  const LP_SEL = '#controls button, #folderList .playAll';
+  function showTip(btn, text) {
+    const tip = $('tip'), r = btn.getBoundingClientRect();
+    tip.textContent = text; tip.hidden = false;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = r.left - w - 10 >= 6 ? r.left - w - 10 : Math.min(innerWidth - w - 6, r.right + 10);
+    tip.style.left = Math.round(left) + 'px';
+    tip.style.top = Math.round(Math.max(6, Math.min(innerHeight - h - 6, r.top + r.height / 2 - h / 2))) + 'px';
+    clearTimeout(tipTimer); tipTimer = setTimeout(() => { tip.hidden = true; }, 2500);
+    if (navigator.vibrate) navigator.vibrate(10);
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!$('tip').hidden && !lpFired) { $('tip').hidden = true; clearTimeout(tipTimer); }   // any other tap clears an old label
+    if (e.pointerType === 'mouse') return;
+    const btn = e.target.closest(LP_SEL);
+    if (!btn) return;
+    const text = (btn.getAttribute('title') || '').replace(/\s*\([^)]*\)\s*$/, '');   // drop the keyboard shortcut
+    if (!text) return;
+    lpFired = false; clearTimeout(lpTimer);
+    lpTimer = setTimeout(() => { lpFired = true; showTip(btn, text); }, 450);
+  }, true);
+  ['pointerup', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(lpTimer), true));
+  document.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' && Math.abs(e.movementX) + Math.abs(e.movementY) > 8) clearTimeout(lpTimer); }, true);
+  // a long press only shows the name; it doesn't also press the button
+  document.addEventListener('click', (e) => {
+    if (lpFired && e.target.closest(LP_SEL)) { e.stopPropagation(); e.preventDefault(); lpFired = false; }
+  }, true);
+  $('controls').addEventListener('contextmenu', (e) => e.preventDefault());
+
   // ---------- favourites / hide ----------
   async function mark(id, body) {
     return api('api/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...body }) });
@@ -1082,6 +1190,7 @@
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
     if (!$('folderPanel').hidden) { if (e.key === 'Escape') closeFolders(); return; }
+    if (!$('sheet').hidden) { if (e.key === 'Escape') closeSheet(); return; }
     if (!$('moreMenu').hidden && e.key === 'Escape') { closeMore(); return; }
     if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1232,9 +1341,10 @@
     return items.filter((it) => it.a && it.a >= since).sort((a, b) => b.a - a.a || dateOf(b) - dateOf(a)).slice(0, 300);
   }
   function playFavourites() { playList(items.filter((it) => favs.has(it.id)), 'Playing favourites'); }
-  function playFolder(f) {
+  function playFolder(f, whole) {
     playMode = 'folders';
-    setScope(stayInside ? f : null, true);
+    setScope(stayInside || whole ? f : null, true);
+    scopeAuto = !!whole && !stayInside;
     queue = qi >= 0 ? queue.slice(0, qi + 1) : [];
     queue = queue.concat(itemsInFolder(f));
     folderBag = [];
@@ -1247,6 +1357,7 @@
   // Stay inside a folder, or (null) play from anywhere again
   function setScope(f, quiet) {
     scope = f;
+    if (f === null) scopeAuto = false;
     const badge = $('scopeBadge');
     badge.hidden = scope === null;
     if (scope !== null) $('scopeLabel').textContent = 'In: ' + (scope ? scope.split('/').join(' › ') : 'top level');
@@ -1307,7 +1418,14 @@
         : (hasKids && (openTree.has(node.path) ? openTree.delete(node.path) : openTree.add(node.path), renderFolders()));
       if (!node.count) b.classList.add('empty');
       if (stayInside && hasKids) n.textContent = node.total;   // the whole folder plays
-      li.append(tog, b); ul.appendChild(li);
+      li.append(tog, b);
+      if (hasKids) {   // play this folder with everything inside it, without digging down
+        const pa = document.createElement('button'); pa.className = 'playAll'; pa.textContent = '▶';
+        pa.title = `Play ${label} and everything inside (${node.total})`;
+        pa.onclick = () => playFolder(node.path, true);
+        li.appendChild(pa);
+      }
+      ul.appendChild(li);
     }
 
     function special(icon, label, count, onClick, cls, depth) {

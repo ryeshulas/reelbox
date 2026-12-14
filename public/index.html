@@ -52,11 +52,20 @@
     <button id="btnMute" title="Mute / unmute (M)"><svg viewBox="0 0 24 24" id="icoMute"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
     <button id="btnFull" title="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
     <button id="btnSettings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.6 7.6 0 0 0-1.7-1L15 3h-4l-.3 2.9a7.6 7.6 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.6 7.6 0 0 0 1.7 1L11 21h4l.3-2.9a7.6 7.6 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>
+    <button id="btnMenu" title="Menu: every action, with names"><svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>
     <span id="secretZone" role="presentation"></span>
   </nav>
 
   <div id="clock" hidden><div id="clockTime"></div><div id="clockDate"></div></div>
   <div id="sleepScreen" hidden><span>Sleeping — tap to wake for 15 minutes</span></div>
+
+  <div id="tip" hidden></div>
+  <div id="sheet" hidden>
+    <div class="sheetCard">
+      <div class="sheetHead"><span>Menu</span><button id="sheetClose" type="button" title="Close">✕</button></div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
 
   <div id="moreMenu" hidden>
     <button id="mDetails" class="mItem"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 4v2h2V8zm0 4v6h2v-6z"/></svg><span id="mDetailsLabel">Show details</span> <kbd>I</kbd></button>
