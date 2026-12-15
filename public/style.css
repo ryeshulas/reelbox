@@ -312,7 +312,11 @@ body:has(#holdBadge:not([hidden])):has(#typeBadge:not([hidden])) #scopeBadge { t
 .sheetSeg b { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 700px), (max-height: 500px) {
   /* phones: a short toolbar; everything else is in the labelled menu */
-  #controls > button:not(#btnFolders):not(#btnFav):not(#btnSettings):not(#btnMenu), #controls #timeAdj, #controls .sep { display: none !important; }
+  #controls > button:not(#btnFolders):not(#btnZoomIn):not(#btnZoomOut):not(#btnFav):not(#btnSettings):not(#btnMenu), #controls #timeAdj, #controls .sep { display: none !important; }
   #controls { display: flex !important; flex-direction: column; }
   #controls #btnMenu { display: flex; }
 }
+
+/* desktop windows too short for one column: two columns (set by fitToolbar) */
+#controls.twocol { display: grid; grid-auto-flow: column; column-gap: 4px; justify-items: center; align-items: center; }
+#controls.twocol .sep { display: none; }

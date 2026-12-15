@@ -138,7 +138,7 @@ To build locally instead, replace the `image:` line with `build: .` and run `sud
 | Folder-by-folder ↔ random order | 📁 / 🔀 | O | |
 | Mute / unmute | 🔊 | M | |
 | Fullscreen | ⛶ | F | Double-click a playing video |
-| Zoom (images and paused videos) | | Z or Esc resets | Pinch, Ctrl/⌘ + wheel, trackpad pinch, or double-click/double-tap a spot; drag to move around |
+| Zoom in / out (also while a video plays) | 🔍+ / 🔍− | Z or Esc resets | Pinch, Ctrl/⌘ + wheel, trackpad pinch; double-click/double-tap a spot on photos and paused videos; drag to move around |
 | Settings (PIN) | ⚙ | | |
 
 **Dates.** "Date order" uses the date each photo or video was *taken* (read from its metadata with exiftool),

@@ -3,6 +3,15 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.9.0 — 2026-12-14
+
+- Zoom in / zoom out buttons on the toolbar (phones too): 1.5x steps toward the middle of the screen, up to 8x,
+  and they work while a video keeps playing; drag to look around
+- Pinch and Ctrl+wheel zoom now also work on playing videos; a zoomed video still moves on when it ends,
+  while a zoomed photo waits as before
+- On desktop windows too short for the toolbar in one column (e.g. 1366x768, 1280x720), it splits into two
+  columns so every button stays on screen
+
 ## 1.8.0 — 2026-12-14
 
 - Phones: a short toolbar (Folders, Favourite, Settings, Menu); Menu opens a labelled panel with every action,

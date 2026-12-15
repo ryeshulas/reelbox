@@ -511,7 +511,7 @@
   let lastT = performance.now();
   function frame(t) {
     const dt = t - lastT; lastT = t;
-    if (timer && !hold && !sleeping && !document.hidden && !dragging && zoom.s === 1) {
+    if (timer && !hold && !sleeping && !document.hidden && !dragging && (zoom.s === 1 || (cur && cur.t === 'v'))) {
       timer.remaining -= dt;
       if (timer.remaining <= 0) { timer = null; next(); }
     }
@@ -1056,7 +1056,8 @@
   const stage = $('stage');
   const zoom = { s: 1, x: 0, y: 0 };
   const MAX_ZOOM = 8;
-  const zoomable = () => cur && (cur.t === 'i' || video.paused);
+  const zoomable = () => cur && (cur.t === 'i' || video.paused);   // taps / double-taps
+  const canZoom = () => !!cur;   // buttons, pinch and Ctrl+wheel also work on playing videos
   const zoomEl = () => (cur && cur.t === 'v' ? video : image);
   let rot = 0;   // rotation of the current item in degrees (0/90/180/270)
   function applyZoom(animate) {
@@ -1103,10 +1104,22 @@
     if (!quiet) showZoomLevel();
   }
   function showZoomLevel() {
-    toast(zoom.s === 1 ? 'Zoom reset' : `Zoom ${Math.round(zoom.s * 100)}% — Z to reset`, 1200);
+    toast(zoom.s === 1 ? 'Zoom reset' : `Zoom ${Math.round(zoom.s * 100)}% — drag to look around`, 1200);
   }
   // keep zoom sensible if the window is resized
   window.addEventListener('resize', () => { if (zoom.s > 1 || rot) { clampPan(); applyZoom(false); } });
+
+  // Toolbar zoom buttons: 1.5x steps toward the middle of the screen, without pausing
+  function zoomStep(dir) {
+    if (!canZoom()) return;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const s2 = dir > 0 ? zoom.s * 1.5 : zoom.s / 1.5;
+    if (dir < 0 && zoom.s === 1) { toast('Already showing the whole picture', 1200); return; }
+    if (dir > 0 && zoom.s >= MAX_ZOOM) { toast('Zoomed in all the way', 1200); return; }
+    zoomTo(s2 < 1.05 ? 1 : s2, W / 2, H / 2, true);
+  }
+  $('btnZoomIn').onclick = () => zoomStep(1);
+  $('btnZoomOut').onclick = () => zoomStep(-1);
 
   // Pointer handling on the stage: tap = play/pause, double-tap = zoom (or fullscreen when not zoomable),
   // swipe = next/previous, drag while zoomed = pan, two-finger pinch = zoom
@@ -1115,7 +1128,7 @@
   stage.addEventListener('pointerdown', (e) => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { stage.setPointerCapture(e.pointerId); } catch {}
-    if (pointers.size === 2 && zoomable()) {
+    if (pointers.size === 2 && canZoom()) {
       const [a, b] = [...pointers.values()];
       pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), s: zoom.s };
       down = null;
@@ -1173,7 +1186,7 @@
   let wheelLock = 0;
   stage.addEventListener('wheel', (e) => {
     if (!started) return;
-    if ((e.ctrlKey || e.metaKey || zoom.s > 1) && zoomable()) {
+    if ((e.ctrlKey || e.metaKey || zoom.s > 1) && canZoom()) {
       e.preventDefault();
       // mouse wheel notches are large (~100): step 1.25x per notch; trackpads send small smooth deltas
       const f = Math.abs(e.deltaY) >= 40 ? (e.deltaY < 0 ? 1.25 : 0.8) : Math.exp(-e.deltaY * 0.01);
@@ -1822,6 +1835,18 @@
   function placeVersion() {}   // the version now sits in a fixed corner (kept for callers)
 
 
+  // ---------- toolbar: split into two columns when it's taller than the window ----------
+  function fitToolbar() {
+    const c = $('controls');
+    c.classList.remove('twocol'); c.style.gridTemplateRows = '';
+    const avail = innerHeight - 34 - 56;   // leave room for the timeline and the version label in the corner
+    if (c.getBoundingClientRect().height <= avail) return;
+    const cells = [...c.children].filter((el) => !el.classList.contains('sep') && getComputedStyle(el).display !== 'none').length;
+    c.classList.add('twocol');
+    c.style.gridTemplateRows = `repeat(${Math.ceil(cells / 2)}, auto)`;
+  }
+  window.addEventListener('resize', fitToolbar);
+
   // ---------- boot ----------
   (async () => {
     try { config = await api('api/config'); }
@@ -1833,6 +1858,7 @@
       $('setVersion').textContent = `Reelbox ${config.version}` + (config.build ? ` · build ${config.build}` : '');
     }
     placeVersion();
+    fitToolbar();
     tickClock();
     syncWake();
     started = true;
