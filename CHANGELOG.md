@@ -3,6 +3,11 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.9.1 — 2026-12-14
+
+- "Back to 100%" button (magnifier with a 1) right under zoom out; it only appears while zoomed in, so one tap
+  takes you back to the whole picture and swiping/tapping moves between items again
+
 ## 1.9.0 — 2026-12-14
 
 - Zoom in / zoom out buttons on the toolbar (phones too): 1.5x steps toward the middle of the screen, up to 8x,

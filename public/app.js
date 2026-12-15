@@ -1074,7 +1074,9 @@
     if (zoom.s !== 1) t.push(`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`);
     if (rot) t.push(`translate(${W / 2}px, ${H / 2}px) rotate(${rot}deg) translate(${-w / 2}px, ${-h / 2}px)`);
     el.style.transform = t.join(' ');
+    const was = document.body.classList.contains('zoomed');
     document.body.classList.toggle('zoomed', zoom.s > 1);
+    if (was !== (zoom.s > 1)) fitToolbar();   // the "back to 100%" button appears/disappears
   }
   function rotate() {
     if (!cur) return;
@@ -1120,6 +1122,7 @@
   }
   $('btnZoomIn').onclick = () => zoomStep(1);
   $('btnZoomOut').onclick = () => zoomStep(-1);
+  $('btnZoomReset').onclick = () => resetZoom();
 
   // Pointer handling on the stage: tap = play/pause, double-tap = zoom (or fullscreen when not zoomable),
   // swipe = next/previous, drag while zoomed = pan, two-finger pinch = zoom
