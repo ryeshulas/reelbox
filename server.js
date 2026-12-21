@@ -317,6 +317,44 @@ async function saveMarks() {
   await fsp.rename(MARKS_FILE + '.tmp', MARKS_FILE);
 }
 
+// ---------- button usage (which controls get used, per layout) ----------
+const USAGE_FILE = path.join(CONFIG_DIR, 'usage.json');
+const USAGE_ACTIONS = new Set(['replay', 'folders', 'nextFolder', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'hide', 'rotate',
+  'download', 'more', 'capture', 'faster', 'slower', 'hold', 'mode', 'mute', 'full', 'settings', 'menu', 'details', 'cast',
+  'install', 'speed', 'type', 'next', 'prev', 'playpause', 'zoom', 'search', 'playFolder']);
+const USAGE_HOW = new Set(['toolbar', 'menu', 'more', 'key', 'swipe', 'tap', 'wheel', 'pinch', 'panel']);
+let usage = { since: Date.now(), devices: {} };
+let usageDirty = false;
+async function loadUsage() {
+  try { const u = JSON.parse(await fsp.readFile(USAGE_FILE, 'utf8')); if (u && u.devices) usage = u; } catch {}
+}
+async function saveUsage() {
+  if (!usageDirty) return;
+  usageDirty = false;
+  try {
+    await fsp.mkdir(CONFIG_DIR, { recursive: true });
+    await fsp.writeFile(USAGE_FILE + '.tmp', JSON.stringify(usage));
+    await fsp.rename(USAGE_FILE + '.tmp', USAGE_FILE);
+  } catch (e) { usageDirty = true; log('Could not save usage: ' + e.message); }
+}
+setInterval(() => { saveUsage(); }, 60 * 1000).unref();
+function addUsage(device, counts) {
+  if (device !== 'phone' && device !== 'desktop') return false;
+  if (!counts || typeof counts !== 'object') return false;
+  const dev = usage.devices[device] || (usage.devices[device] = {});
+  const now = Date.now();
+  for (const [k, v] of Object.entries(counts).slice(0, 200)) {
+    const [action, how] = k.split('|');
+    const n = Math.floor(Number(v));
+    if (!USAGE_ACTIONS.has(action) || !USAGE_HOW.has(how) || !(n > 0) || n > 1000) continue;
+    const a = dev[action] || (dev[action] = { last: 0 });
+    a[how] = (a[how] || 0) + n;
+    a.last = now;
+    usageDirty = true;
+  }
+  return true;
+}
+
 // ---------- scanning ----------
 let scanQueued = false;
 async function scan() {
@@ -591,11 +629,24 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (p === '/api/usage' && req.method === 'POST') {   // counts only, from a fixed list of actions
+    let body;
+    try { body = JSON.parse(await readBody(req, 16384)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+    if (!addUsage(body && body.device, body && body.counts)) return sendJson(res, 400, { error: 'Bad usage report' });
+    return sendJson(res, 200, { ok: true });
+  }
+
   // --- PIN-protected endpoints ---
   if (p.startsWith('/api/')) {
     if (!authed()) return denied();
 
     if (p === '/api/settings' && req.method === 'GET') return sendJson(res, 200, settings);
+
+    if (p === '/api/usage' && req.method === 'GET') return sendJson(res, 200, usage);
+    if (p === '/api/usage/reset' && req.method === 'POST') {
+      usage = { since: Date.now(), devices: {} }; usageDirty = true; await saveUsage();
+      return sendJson(res, 200, usage);
+    }
 
     if (p === '/api/settings' && req.method === 'PUT') {
       let input;
@@ -670,6 +721,7 @@ async function handle(req, res) {
   await loadSettings();
   await loadMeta();
   await loadMarks();
+  await loadUsage();
   await loadSeen();
   await convert.init(CONFIG_DIR, {
     schedule: () => settings.convertSchedule,
@@ -695,5 +747,5 @@ async function handle(req, res) {
   startWatchers();
 })();
 
-process.on('SIGTERM', () => process.exit(0));
-process.on('SIGINT', () => process.exit(0));
+process.on('SIGTERM', () => saveUsage().finally(() => process.exit(0)));
+process.on('SIGINT', () => saveUsage().finally(() => process.exit(0)));

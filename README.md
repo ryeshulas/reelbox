@@ -176,6 +176,10 @@ the default, and it resets on page reload or when you save new defaults.
 by name (Playback, This item, Screen), plus wait time, video speed and photos/videos. On any touch screen, press and
 hold a toolbar button to see its name without pressing it.
 
+**Button usage.** Reelbox counts which controls get used and how (toolbar, phone Menu, keys, swipes, taps…),
+separately for the phone and desktop layouts, to help decide what belongs on the toolbar. Only counts are kept — no file
+names — in `/config/usage.json`. View or reset them in Settings → Button usage (shown on desktop only).
+
 **Zoom.** Images and paused videos can be zoomed up to 800%. While zoomed, the mouse wheel keeps zooming,
 dragging moves around, swipes don't change items, and auto-advance waits until you zoom back out (Z, Esc,
 or double-click/tap). Moving to another item always resets the zoom.

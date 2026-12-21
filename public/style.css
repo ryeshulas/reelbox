@@ -324,3 +324,18 @@ body:has(#holdBadge:not([hidden])):has(#typeBadge:not([hidden])) #scopeBadge { t
 /* "back to 100%" only while zoomed in */
 #controls #btnZoomReset { display: none; }
 body.zoomed #controls #btnZoomReset { display: flex; }
+
+/* Settings: button usage report (desktop only) */
+#usageTable table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#usageTable th, #usageTable td { text-align: left; padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,.08); vertical-align: top; }
+#usageTable th { font-weight: 600; color: #aaa; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+#usageTable th.sorted { color: #fff; }
+#usageTable td.n { white-space: nowrap; }
+#usageTable td.n b { display: inline-block; min-width: 2.5em; }
+#usageTable .how { color: #999; font-size: 11px; }
+#usageTable tr.zero td { color: #666; }
+#usageTable .tag { font-size: 10px; padding: 1px 5px; border-radius: 6px; background: rgba(255,255,255,.12); color: #ccc; margin-left: 6px; white-space: nowrap; }
+#usageTable .bar { height: 3px; background: #4a9eff; border-radius: 2px; margin-top: 3px; }
+#usageTable .bar.ph { background: #e0a040; }
+.usageBtns { gap: 8px; }
+@media (max-width: 700px), (max-height: 500px) { #usageSection { display: none !important; } }

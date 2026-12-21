@@ -3,6 +3,13 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.10.0 — 2026-12-21
+
+- Button usage: Reelbox counts which controls you use and how (toolbar, phone Menu, ⋯ menu, keys, swipe, tap,
+  wheel, pinch), separately for phone and desktop layouts. Settings → Button usage (desktop only) shows the counts,
+  sortable by phone, desktop or last used, with Reset. Counts only, never which file was showing; kept in
+  `/config/usage.json`
+
 ## 1.9.1 — 2026-12-14
 
 - "Back to 100%" button (magnifier with a 1) right under zoom out; it only appears while zoomed in, so one tap

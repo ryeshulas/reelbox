@@ -591,6 +591,45 @@
   }, true);
   document.addEventListener('keydown', unlockSound, true);
 
+  // ---------- button usage: which controls get used, and how (reported to the server in batches) ----------
+  const phoneLayout = () => matchMedia('(max-width: 700px), (max-height: 500px)').matches;
+  const BTN_ACTION = {
+    btnReplay: 'replay', btnFolders: 'folders', btnNextFolder: 'nextFolder', btnZoomIn: 'zoomIn', btnZoomOut: 'zoomOut',
+    btnZoomReset: 'zoomReset', btnFav: 'fav', btnHide: 'hide', btnRotate: 'rotate', btnDownload: 'download', btnMore: 'more',
+    btnCapture: 'capture', btnFaster: 'faster', btnSlower: 'slower', btnHold: 'hold', btnMode: 'mode', btnMute: 'mute',
+    btnFull: 'full', btnSettings: 'settings', btnMenu: 'menu', mDetails: 'details', mCast: 'cast', mInstall: 'install',
+  };
+  let usageBuf = {}, usageN = 0;
+  function track(action, how) {
+    if (!action) return;
+    const k = action + '|' + how;
+    usageBuf[k] = (usageBuf[k] || 0) + 1;
+    if (++usageN >= 25) flushUsage();
+  }
+  function flushUsage(beacon) {
+    if (!usageN) return;
+    const body = JSON.stringify({ device: phoneLayout() ? 'phone' : 'desktop', counts: usageBuf });
+    usageBuf = {}; usageN = 0;
+    try {
+      if (beacon && navigator.sendBeacon && navigator.sendBeacon('api/usage', new Blob([body], { type: 'application/json' }))) return;
+      return fetch('api/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    } catch {}
+  }
+  setInterval(() => flushUsage(), 30000);
+  addEventListener('pagehide', () => flushUsage(true));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushUsage(true); });
+  // real clicks on the toolbar and the ⋯ menu (buttons pressed from code, e.g. by keys or the Menu, aren't counted here)
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
+    // the path is recorded when the click starts, so it still works if the button swapped its icon meanwhile
+    const path = e.composedPath();
+    const b = path.find((el) => el.tagName === 'BUTTON');
+    if (!b) return;
+    const inside = (id) => path.some((el) => el.id === id);
+    if (inside('controls')) track(BTN_ACTION[b.id], 'toolbar');
+    else if (inside('moreMenu')) track(BTN_ACTION[b.id] || (inside('speedBtns') ? 'speed' : inside('typeBtns') ? 'type' : null), 'more');
+  });
+
   // ---------- input ----------
   $('btnFolders').onclick = openFolders;
   $('btnRotate').onclick = rotate;
@@ -932,7 +971,7 @@
         const svg = $(src) && $(src).querySelector('svg');
         if (svg) b.appendChild(svg.cloneNode(true));
         const t = document.createElement('span'); t.textContent = label; b.appendChild(t);
-        b.onclick = () => { closeSheet(); fn(); };
+        b.onclick = () => { track(BTN_ACTION[src], 'menu'); closeSheet(); fn(); };
         grid.appendChild(b);
       });
       body.appendChild(grid);
@@ -942,13 +981,13 @@
         const row = document.createElement('div'); row.className = 'sheetRow';
         const l = document.createElement('span'); l.textContent = isVideo ? 'Wait after videos' : 'Show each photo for'; row.appendChild(l);
         const g = document.createElement('span'); g.className = 'sheetSeg';
-        const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.onclick = () => { adjustTime(-0.5); renderSheet(); };
+        const minus = document.createElement('button'); minus.type = 'button'; minus.textContent = '−'; minus.onclick = () => { track('slower', 'menu'); adjustTime(-0.5); renderSheet(); };
         const val = document.createElement('b'); val.textContent = $('timeVal').textContent;
-        const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.onclick = () => { adjustTime(0.5); renderSheet(); };
+        const plus = document.createElement('button'); plus.type = 'button'; plus.textContent = '+'; plus.onclick = () => { track('faster', 'menu'); adjustTime(0.5); renderSheet(); };
         g.append(minus, val, plus); row.appendChild(g); body.appendChild(row);
-        body.appendChild(seg('Video speed', SPEEDS.map((v) => [v, v === 0.25 ? '¼×' : v === 0.5 ? '½×' : v === 1.25 ? '1¼×' : v === 1.5 ? '1½×' : v + '×']), speed, setSpeed));
+        body.appendChild(seg('Video speed', SPEEDS.map((v) => [v, v === 0.25 ? '¼×' : v === 0.5 ? '½×' : v === 1.25 ? '1¼×' : v === 1.5 ? '1½×' : v + '×']), speed, (v) => { track('speed', 'menu'); setSpeed(v); }));
       }
-      if (si === 2) body.appendChild(seg('Show', [['both', 'Both'], ['images', 'Photos'], ['videos', 'Videos']], typeFilter, setTypeFilter));
+      if (si === 2) body.appendChild(seg('Show', [['both', 'Both'], ['images', 'Photos'], ['videos', 'Videos']], typeFilter, (v) => { track('type', 'menu'); setTypeFilter(v); }));
     });
   }
   function openSheet() { $('tip').hidden = true; renderSheet(); $('sheet').hidden = false; }
@@ -1155,7 +1194,7 @@
   });
   const endPointer = (e) => {
     pointers.delete(e.pointerId);
-    if (pinch) { if (pointers.size === 0) pinch = null; down = null; return; }
+    if (pinch) { if (pointers.size === 0) { if (zoom.s !== pinch.s) track('zoom', 'pinch'); pinch = null; } down = null; return; }
     if (e.type === 'pointercancel') { down = null; return; }
     if (!down || !started) return;
     if (tapConsumed) { tapConsumed = false; down = null; return; }   // that tap just turned sound on
@@ -1163,45 +1202,59 @@
     const wasPan = zoom.s > 1 && down.moved;
     down = null;
     if (wasPan) return;
-    if (zoom.s === 1 && Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) { dy < 0 ? next() : prev(); return; }
-    if (zoom.s === 1 && Math.abs(dx) > 80) { dx < 0 ? next() : prev(); return; }
+    if (zoom.s === 1 && Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx)) { track(dy < 0 ? 'next' : 'prev', 'swipe'); dy < 0 ? next() : prev(); return; }
+    if (zoom.s === 1 && Math.abs(dx) > 80) { track(dx < 0 ? 'next' : 'prev', 'swipe'); dx < 0 ? next() : prev(); return; }
     if (Math.abs(dx) >= 10 || Math.abs(dy) >= 10) return;
     // tap or double tap
     const now = Date.now();
     if (now - lastTap < 300) {
       lastTap = 0; clearTimeout(tapTimer);
-      if (zoomable()) { zoom.s > 1 ? resetZoom() : zoomTo(2.5, e.clientX, e.clientY, true); }
-      else { togglePlay(); toggleFullscreen(); }   // undo the first tap's play/pause, then fullscreen
+      if (zoomable()) { track(zoom.s > 1 ? 'zoomReset' : 'zoom', 'tap'); zoom.s > 1 ? resetZoom() : zoomTo(2.5, e.clientX, e.clientY, true); }
+      else { track('full', 'tap'); togglePlay(); toggleFullscreen(); }   // undo the first tap's play/pause, then fullscreen
       return;
     }
     lastTap = now;
     if (zoomable()) {
       // wait briefly so a double-tap to zoom doesn't also play/pause
       clearTimeout(tapTimer);
-      tapTimer = setTimeout(() => { lastTap = 0; togglePlay(); }, 260);
-    } else togglePlay();
+      tapTimer = setTimeout(() => { lastTap = 0; track('playpause', 'tap'); togglePlay(); }, 260);
+    } else { track('playpause', 'tap'); togglePlay(); }
   };
   stage.addEventListener('dragstart', (e) => e.preventDefault());
   stage.addEventListener('pointerup', endPointer);
   stage.addEventListener('pointercancel', endPointer);
 
   // Wheel: Ctrl/⌘ + wheel or trackpad pinch zooms (and plain wheel while zoomed); otherwise next/previous
-  let wheelLock = 0;
+  let wheelLock = 0, wheelZoomTracked = 0;
   stage.addEventListener('wheel', (e) => {
     if (!started) return;
     if ((e.ctrlKey || e.metaKey || zoom.s > 1) && canZoom()) {
       e.preventDefault();
       // mouse wheel notches are large (~100): step 1.25x per notch; trackpads send small smooth deltas
       const f = Math.abs(e.deltaY) >= 40 ? (e.deltaY < 0 ? 1.25 : 0.8) : Math.exp(-e.deltaY * 0.01);
+      if (Date.now() > wheelZoomTracked) { track('zoom', 'wheel'); wheelZoomTracked = Date.now() + 1500; }   // one per wheel gesture
       zoomTo(zoom.s * f, e.clientX, e.clientY, false);
       return;
     }
     if (e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
     if (Date.now() < wheelLock || Math.abs(e.deltaY) < 30) return;
     wheelLock = Date.now() + 700;
+    track(e.deltaY > 0 ? 'next' : 'prev', 'wheel');
     e.deltaY > 0 ? next() : prev();
   }, { passive: false });
 
+  const KEY_ACTION = {
+    ' ': 'playpause', k: 'playpause', r: 'replay', 0: 'replay', n: 'next', arrowright: 'next', arrowdown: 'next',
+    g: 'nextFolder', l: 'folders', '/': 'search', i: 'details', v: 'type', '[': 'speed', ']': 'speed', t: 'rotate',
+    h: 'fav', x: 'hide', d: 'download', c: 'capture', z: 'zoomReset', '-': 'slower', _: 'slower', '=': 'faster', '+': 'faster',
+    p: 'prev', arrowleft: 'prev', arrowup: 'prev', a: 'hold', m: 'mute', o: 'mode', f: 'full',
+  };
+  function keyAction(e) {
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key.toLowerCase();
+    if (k === 'escape') return zoom.s > 1 ? 'zoomReset' : null;
+    if (e.shiftKey && (k === 'arrowright' || k === 'arrowdown')) return 'nextFolder';
+    return KEY_ACTION[k] || null;
+  }
   document.addEventListener('keydown', (e) => {
     if (!$('pinModal').hidden) { if (e.key === 'Escape') closePin(null); return; }
     if (!$('settings').hidden) { if (e.key === 'Escape') closeSettings(); return; }
@@ -1210,6 +1263,7 @@
     if (!$('moreMenu').hidden && e.key === 'Escape') { closeMore(); return; }
     if (!started) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    track(keyAction(e), 'key');
     switch (e.key) {
       case ' ': case 'k': case 'K': e.preventDefault(); togglePlay(); break;
       case 'r': case 'R': case '0': replay(); break;
@@ -1438,7 +1492,7 @@
       if (hasKids) {   // play this folder with everything inside it, without digging down
         const pa = document.createElement('button'); pa.className = 'playAll'; pa.textContent = '▶';
         pa.title = `Play ${label} and everything inside (${node.total})`;
-        pa.onclick = () => playFolder(node.path, true);
+        pa.onclick = () => { track('playFolder', 'panel'); playFolder(node.path, true); };
         li.appendChild(pa);
       }
       ul.appendChild(li);
@@ -1516,6 +1570,81 @@
   // ---------- settings panel ----------
   let draft = null, draftSources = '';
   const sourcesOf = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
+  // ---------- Settings: button usage report (desktop only) ----------
+  const USAGE_LABEL = {
+    playpause: 'Play / pause', next: 'Next item', prev: 'Previous item', folders: 'Folders', search: 'Folder search',
+    playFolder: 'Play whole folder (▶)', nextFolder: 'Next random folder', replay: 'Restart item', hold: 'Pause auto-advance',
+    mode: 'Play order', mute: 'Mute', faster: 'Wait time +', slower: 'Wait time −', speed: 'Video speed', type: 'Photos / videos',
+    zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Back to 100%', zoom: 'Zoom by pinch / wheel / double-tap',
+    fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame',
+    details: 'Details', more: '⋯ More menu', menu: '☰ Menu', full: 'Full screen', cast: 'Cast', install: 'Install as app', settings: 'Settings',
+  };
+  const HOW_LABEL = { toolbar: 'toolbar', menu: 'menu', more: '⋯ menu', key: 'keys', swipe: 'swipe', tap: 'tap', wheel: 'wheel', pinch: 'pinch', panel: 'folder list' };
+  const PHONE_BAR = new Set(['folders', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'settings', 'menu']);
+  const DESK_BAR = new Set(Object.values(BTN_ACTION).filter((a) => !['details', 'cast', 'install', 'menu'].includes(a)));
+  let usageData = null, usageSort = 'total';
+  async function loadUsage() {
+    await flushUsage();
+    try { usageData = await api('api/usage'); renderUsage(); }
+    catch (e) { $('usageTable').textContent = 'Could not load usage: ' + e.message; }
+  }
+  function renderUsage() {
+    const u = usageData; if (!u) return;
+    $('usageSince').textContent = `Counting since ${new Date(u.since).toLocaleDateString()}.`;
+    const dev = (d) => (u.devices && u.devices[d]) || {};
+    const sum = (o) => Object.entries(o || {}).reduce((t, [k, v]) => (k === 'last' ? t : t + v), 0);
+    const rows = Object.keys(USAGE_LABEL).map((a) => {
+      const ph = dev('phone')[a], de = dev('desktop')[a];
+      return { a, ph, de, nPh: sum(ph), nDe: sum(de), last: Math.max((ph && ph.last) || 0, (de && de.last) || 0) };
+    });
+    const key = { total: (r) => r.nPh + r.nDe, phone: (r) => r.nPh, desktop: (r) => r.nDe, last: (r) => r.last }[usageSort];
+    rows.sort((x, y) => key(y) - key(x) || USAGE_LABEL[x.a].localeCompare(USAGE_LABEL[y.a]));
+    const maxPh = Math.max(1, ...rows.map((r) => r.nPh)), maxDe = Math.max(1, ...rows.map((r) => r.nDe));
+    const cell = (o, n, max, cls) => {
+      const td = document.createElement('td'); td.className = 'n';
+      const b = document.createElement('b'); b.textContent = n || '–'; td.appendChild(b);
+      if (n) {
+        const how = Object.entries(o).filter(([k]) => k !== 'last').sort((p, q) => q[1] - p[1])
+          .map(([k, v]) => `${HOW_LABEL[k] || k} ${v}`).join(' · ');
+        const s = document.createElement('div'); s.className = 'how'; s.textContent = how; td.appendChild(s);
+        const bar = document.createElement('div'); bar.className = 'bar' + cls; bar.style.width = Math.max(4, Math.round(100 * n / max)) + '%'; td.appendChild(bar);
+      }
+      return td;
+    };
+    const ago = (t) => {
+      if (!t) return '';
+      const m = Math.round((Date.now() - t) / 60000);
+      return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+    };
+    const tbl = document.createElement('table');
+    const head = document.createElement('tr');
+    [['Control', 'total'], ['Phone', 'phone'], ['Desktop', 'desktop'], ['Last used', 'last']].forEach(([t, k]) => {
+      const th = document.createElement('th'); th.textContent = t + (usageSort === k ? ' ↓' : '');
+      th.className = usageSort === k ? 'sorted' : ''; th.title = k === 'total' ? 'Sort by total uses' : 'Sort by this column';
+      th.onclick = () => { usageSort = k; renderUsage(); };
+      head.appendChild(th);
+    });
+    tbl.appendChild(head);
+    for (const r of rows) {
+      const tr = document.createElement('tr'); if (!r.nPh && !r.nDe) tr.className = 'zero';
+      const name = document.createElement('td'); name.textContent = USAGE_LABEL[r.a];
+      if (PHONE_BAR.has(r.a)) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'phone toolbar'; name.appendChild(t); }
+      else if (!DESK_BAR.has(r.a) && !['next', 'prev', 'playpause', 'zoom', 'search', 'playFolder', 'speed', 'type'].includes(r.a)) {
+        const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'menu only'; name.appendChild(t);
+      }
+      const last = document.createElement('td'); last.className = 'how'; last.textContent = ago(r.last);
+      tr.append(name, cell(r.ph, r.nPh, maxPh, ' ph'), cell(r.de, r.nDe, maxDe, ''), last);
+      tbl.appendChild(tr);
+    }
+    $('usageTable').innerHTML = ''; $('usageTable').appendChild(tbl);
+  }
+  $('btnUsageRefresh').onclick = loadUsage;
+  $('btnUsageReset').onclick = async () => {
+    if (!confirm('Reset all button usage counts?')) return;
+    try { usageData = await api('api/usage/reset', { method: 'POST' }); renderUsage(); toast('Usage counts reset', 1200); }
+    catch (e) { toast('Could not reset: ' + e.message); }
+  };
+
   async function openSettings() {
     if (!authToken) {
       const t = await askPin('Enter PIN for settings');
@@ -1541,6 +1670,7 @@
     $('setTransition').value = s.transition;
     $('setKenBurns').checked = s.kenBurns;
     loadHiddenList();
+    if (!phoneLayout()) loadUsage();
     $('setIdleLock').value = s.privateIdleMinutes;
     $('setClock').checked = s.showClock;
     $('setSleep').checked = s.sleepEnabled;
