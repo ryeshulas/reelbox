@@ -262,6 +262,7 @@
   function showNow(i) {
     while (i >= queue.length) extendQueue();
     $('emptyMsg').hidden = true;
+    if (clip) closeClip();
     qi = i; cur = queue[i]; timer = null; tc = null;
     setTimeout(saveResume, 0);
     if (detailsOn) renderDetails();
@@ -533,6 +534,7 @@
     updateTimeLabel();
     $('btnNextFolder').disabled = playMode !== 'folders';
     $('btnCapture').disabled = !(cur && cur.t === 'v' && video.paused);
+    $('btnClip').disabled = !(cur && cur.t === 'v' && config.tools && config.tools.clip);
     $('btnDownload').disabled = $('btnRotate').disabled = $('btnFav').disabled = $('btnHide').disabled = !cur;
     const isFav = !!(cur && favs.has(cur.id));
     $('btnFav').classList.toggle('on', isFav);
@@ -596,7 +598,7 @@
   const BTN_ACTION = {
     btnReplay: 'replay', btnFolders: 'folders', btnNextFolder: 'nextFolder', btnZoomIn: 'zoomIn', btnZoomOut: 'zoomOut',
     btnZoomReset: 'zoomReset', btnFav: 'fav', btnHide: 'hide', btnRotate: 'rotate', btnDownload: 'download', btnMore: 'more',
-    btnCapture: 'capture', btnFaster: 'faster', btnSlower: 'slower', btnHold: 'hold', btnMode: 'mode', btnMute: 'mute',
+    btnClip: 'clip', btnCapture: 'capture', btnFaster: 'faster', btnSlower: 'slower', btnHold: 'hold', btnMode: 'mode', btnMute: 'mute',
     btnFull: 'full', btnSettings: 'settings', btnMenu: 'menu', mDetails: 'details', mCast: 'cast', mInstall: 'install',
   };
   let usageBuf = {}, usageN = 0;
@@ -940,6 +942,7 @@
         ['btnRotate', 'Rotate 90°', rotate, !cur],
         ['btnDownload', 'Download', downloadCurrent, !cur],
         ['btnCapture', 'Save paused frame', captureFrame, !vPaused],
+        ['btnClip', 'Clip part of this video', openClip, !(cur && cur.t === 'v' && config.tools && config.tools.clip)],
         ['mDetails', detailsOn ? 'Hide details' : 'Show details', toggleDetails, !cur],
       ]],
       ['Screen', [
@@ -1116,6 +1119,205 @@
     }, 'image/jpeg', 0.95);
   }
 
+  // ---------- clip part of a video: cut on the server, then download it or save it to a NAS folder ----------
+  let clip = null;   // { start, end, holdBefore, previewing, job, token }
+  const parseTime = (s) => {   // "75", "1:15", "1:15.5", "0:01:15"
+    const parts = String(s).trim().split(':').map((x) => Number(x.replace(',', '.')));
+    if (!parts.length || parts.some((x) => !Number.isFinite(x) || x < 0)) return null;
+    return parts.reduce((t, x) => t * 60 + x, 0);
+  };
+  const fmtClip = (t) => { const m = Math.floor(t / 60), s = (t - m * 60).toFixed(1); return `${m}:${s.padStart(4, '0')}`; };
+  function clipRender() {
+    if (!clip) return;
+    const d = vDur();
+    if (document.activeElement !== $('clipStart')) $('clipStart').value = fmtClip(clip.start);
+    if (document.activeElement !== $('clipEnd')) $('clipEnd').value = fmtClip(clip.end);
+    const len = clip.end - clip.start;
+    $('clipLen').textContent = len > 0 ? `${len.toFixed(1)} s` : 'start must be before end';
+    $('clipLen').classList.toggle('bad', !(len > 0.05));
+    const band = $('tClip');
+    band.hidden = !d;
+    if (d) { band.style.left = (100 * clip.start / d) + '%'; band.style.width = Math.max(0.3, 100 * Math.max(0, len) / d) + '%'; }
+    const nas = $('clipDest').value === 'nas';
+    $('clipFolder').hidden = !nas;
+    $('clipFolder').textContent = '📁 ' + (clipFolderLabel() || 'Choose folder…');
+    $('clipSave').disabled = !!(clip.job) || !(len > 0.05) || (nas && clipFolder === null);
+    $('clipPreview').textContent = clip.previewing ? '■ Stop' : '▶ Preview';
+  }
+  let clipFolder = null;   // rel path inside the save mount ('' = its top), remembered on this device
+  try { const f = localStorage.getItem('reelbox.clipFolder'); if (f !== null) clipFolder = f; } catch {}
+  const clipFolderLabel = () => (clipFolder === null ? '' : clipFolder ? clipFolder.split('/').join(' / ') : 'Top of the save folder');
+  function openClip() {
+    if (!cur || cur.t !== 'v') { toast('Clipping works on videos'); return; }
+    if (!config.tools || !config.tools.clip) { toast('Clipping needs ffmpeg in the container'); return; }
+    if (clip) return;
+    const d = vDur(), t = vTime();
+    const start = Math.max(0, Math.min(t, Math.max(0, d - 1)));
+    clip = { start, end: d ? Math.min(d, start + 10) : start + 10, holdBefore: hold, previewing: false, job: null, token: null };
+    if (!hold) setHold(true);   // stay on this video while clipping
+    const base = cur.n.split('/').pop().replace(/\.[^.]+$/, '');
+    $('clipName').value = `${base} clip`;
+    try { const q = localStorage.getItem('reelbox.clipQuality'); if (q) $('clipQuality').value = q; const dd = localStorage.getItem('reelbox.clipDest'); if (dd) $('clipDest').value = dd; } catch {}
+    $('clipMsg').textContent = rot ? `Rotation ${rot}° is applied (Exact only)` : '';
+    document.body.classList.add('clipping');
+    $('clipBar').hidden = false;
+    clipRender();
+  }
+  function closeClip() {
+    if (!clip) return;
+    if (clip.job && clip.job.running) fetch(`api/clip/cancel?job=${clip.job.id}`, { method: 'POST', headers: authToken ? { 'X-Reelbox-Token': authToken } : {} }).catch(() => {});
+    const token = clip.token, wasHold = clip.holdBefore;
+    clip = null;
+    $('clipBar').hidden = true; $('tClip').hidden = true; $('folderPick').hidden = true;
+    document.body.classList.remove('clipping');
+    if (!wasHold) setHold(false);
+    if (token && mode === 'public' && authToken === token) dropToken();   // the PIN was only for saving to the NAS
+  }
+  function setClipPoint(which, t) {
+    if (!clip || t === null) return;
+    const d = vDur();
+    t = Math.max(0, d ? Math.min(d, t) : t);
+    clip[which] = t;
+    if (which === 'start' && clip.end <= t) clip.end = d ? Math.min(d, t + 10) : t + 10;
+    if (which === 'end' && clip.start >= t) clip.start = Math.max(0, t - 10);
+    clipRender();
+  }
+  $('btnClip').onclick = () => (clip ? closeClip() : openClip());
+  $('clipCancel').onclick = closeClip;
+  $('clipSetStart').onclick = () => setClipPoint('start', vTime());
+  $('clipSetEnd').onclick = () => setClipPoint('end', vTime());
+  ['clipStart', 'clipEnd'].forEach((id) => {
+    const el = $(id), which = id === 'clipStart' ? 'start' : 'end';
+    el.addEventListener('change', () => { const t = parseTime(el.value); if (t === null) toast('Use minutes:seconds, e.g. 1:15.5'); setClipPoint(which, t); el.blur(); clipRender(); });
+    el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') el.dispatchEvent(new Event('change')); if (e.key === 'Escape') { el.blur(); clipRender(); } });
+  });
+  $('clipName').addEventListener('keydown', (e) => e.stopPropagation());
+  $('clipQuality').onchange = () => { try { localStorage.setItem('reelbox.clipQuality', $('clipQuality').value); } catch {} clipRender(); };
+  $('clipDest').onchange = () => {
+    try { localStorage.setItem('reelbox.clipDest', $('clipDest').value); } catch {}
+    clipRender();
+    if ($('clipDest').value === 'nas' && clipFolder === null) openFolderPick();
+  };
+  $('clipPreview').onclick = () => {
+    if (!clip) return;
+    clip.previewing = !clip.previewing;
+    if (clip.previewing) { seekVideo(clip.start); video.play().catch(() => {}); } else video.pause();
+    clipRender();
+  };
+  video.addEventListener('timeupdate', () => {
+    if (clip && clip.previewing && vTime() >= clip.end) { clip.previewing = false; video.pause(); seekVideo(clip.end); clipRender(); }
+  });
+  async function clipAuth() {   // saving to the NAS needs the PIN, even in public mode
+    if (authToken) return true;
+    const t = await askPin('Enter PIN to save to the NAS');
+    if (!t) return false;
+    authToken = t; if (clip) clip.token = t;
+    return true;
+  }
+  // folder chooser for the save mount
+  let fpHere = '';
+  async function openFolderPick() {
+    if (!(await clipAuth())) { $('clipDest').value = 'device'; clipRender(); return; }
+    $('folderPick').hidden = false;
+    fpBrowse(clipFolder || '');
+  }
+  async function fpBrowse(p) {
+    fpHere = p;
+    const crumb = document.querySelector('#folderPick .fpCrumb'), list = document.querySelector('#folderPick .fpList');
+    list.innerHTML = '<li class="msg">Loading…</li>';
+    let data;
+    try { data = await api(`api/savefolders?path=${encodeURIComponent(p)}`); }
+    catch (e) { if (p) return fpBrowse(''); list.innerHTML = ''; const li = document.createElement('li'); li.className = 'msg'; li.textContent = e.message; list.appendChild(li); return; }
+    crumb.innerHTML = ''; list.innerHTML = '';
+    $('fpUse').disabled = $('fpNew').disabled = !data.writable;
+    if (!data.writable) {
+      const li = document.createElement('li'); li.className = 'msg';
+      li.textContent = data.available
+        ? `The save folder ${data.mount} is mounted read-only. Mount it without :ro to save clips there.`
+        : `No save folder yet. Mount a NAS folder read-write at ${data.mount} in the stack (for example /volume1/photo:${data.mount}) and redeploy once.`;
+      list.appendChild(li); return;
+    }
+    const parts = p ? p.split('/') : [];
+    const mk = (txt, target) => { const a = document.createElement('a'); a.textContent = txt; a.onclick = () => fpBrowse(target); return a; };
+    crumb.appendChild(mk('Save folder', ''));
+    parts.forEach((part, i) => { crumb.append(' / '); crumb.appendChild(mk(part, parts.slice(0, i + 1).join('/'))); });
+    if (data.parent !== null) {
+      const li = document.createElement('li'); const o = document.createElement('button'); o.textContent = '⬑ Up'; o.onclick = () => fpBrowse(data.parent); li.appendChild(o); list.appendChild(li);
+    }
+    data.dirs.forEach((d) => {
+      const li = document.createElement('li'); const o = document.createElement('button'); o.textContent = '📁 ' + d.name; o.onclick = () => fpBrowse(d.path); li.appendChild(o); list.appendChild(li);
+    });
+    if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders — this one can be used as is'; list.appendChild(li); }
+  }
+  $('fpClose').onclick = () => { $('folderPick').hidden = true; if (clipFolder === null) { $('clipDest').value = 'device'; } clipRender(); };
+  $('fpUse').onclick = () => {
+    clipFolder = fpHere;
+    try { localStorage.setItem('reelbox.clipFolder', clipFolder); } catch {}
+    $('folderPick').hidden = true; clipRender();
+  };
+  $('fpNew').onclick = async () => {
+    const name = prompt('Name for the new folder');
+    if (!name) return;
+    try { const r = await api('api/savefolders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: fpHere, name }) }); fpBrowse(r.path); }
+    catch (e) { toast(e.message, 3000); }
+  };
+  $('clipFolder').onclick = openFolderPick;
+  ['clipBar', 'folderPick'].forEach((id) => $(id).addEventListener('pointerdown', (e) => e.stopPropagation()));
+
+  $('clipSave').onclick = async () => {
+    if (!clip || clip.job) return;
+    const nas = $('clipDest').value === 'nas';
+    const exact = $('clipQuality').value !== 'fast';
+    if (nas && !(await clipAuth())) return;
+    let name = $('clipName').value.trim() || 'clip';
+    // desktop Chrome/Edge: choose any folder on this computer, asked now while the click still counts
+    let handle = null;
+    if (!nas && window.showSaveFilePicker && !phoneLayout()) {
+      const ext = exact ? '.mp4' : (/\.(mp4|m4v|mov|mkv|webm)$/i.exec(cur.n) || ['.mkv'])[0].toLowerCase();
+      try { handle = await window.showSaveFilePicker({ suggestedName: name + ext }); }
+      catch (e) { if (e && e.name === 'AbortError') return; handle = null; }
+      if (handle) name = handle.name.replace(/\.[^.]+$/, '');
+    }
+    const it = cur;
+    const body = { id: it.id, start: clip.start, end: clip.end, exact, rotate: exact ? rot : 0, dest: nas ? 'nas' : 'device', folder: clipFolder || '', name };
+    let r;
+    try { r = await api('api/clip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch (e) { $('clipMsg').textContent = e.message; return; }
+    const job = { id: r.job, running: true };
+    if (clip) clip.job = job;
+    clipRender();
+    const msg = (t) => { if (clip && clip.job === job) $('clipMsg').textContent = t; };
+    let st;
+    for (;;) {
+      await new Promise((res) => setTimeout(res, 700));
+      try { st = await api(`api/clip/status?job=${job.id}`); } catch (e) { st = { state: 'error', error: e.message }; }
+      if (st.state === 'queued') msg('Waiting for another clip to finish…');
+      else if (st.state === 'cutting') msg(`Cutting… ${Math.round(st.progress * 100)}%`);
+      else if (st.state === 'saving') msg('Saving to the NAS…');
+      if (st.state === 'done' || st.state === 'error') break;
+    }
+    job.running = false;
+    if (clip && clip.job === job) clip.job = null;
+    if (st.state === 'error') { msg(st.error === 'Cancelled' ? 'Cancelled' : 'Failed: ' + st.error + (exact ? '' : ' — try Exact')); clipRender(); return; }
+    if (nas) { msg(''); toast(`Clip saved to ${st.savedAs}`, 3500); clipRender(); return; }
+    const url = `api/clip/file?job=${job.id}`;
+    try {
+      if (handle) {
+        msg('Saving…');
+        const resp = await fetch(url, { headers: authToken ? { 'X-Reelbox-Token': authToken } : {} });
+        if (!resp.ok) throw new Error(resp.statusText);
+        const w = await handle.createWritable();
+        await resp.body.pipeTo(w);
+        toast(`Clip saved as ${handle.name}`, 3000);
+      } else {
+        saveUrl(authToken ? `${url}&t=${encodeURIComponent(authToken)}` : url, st.name);
+        toast('Clip downloaded', 2500);
+      }
+      msg('');
+    } catch (e) { msg('Could not save: ' + e.message); }
+    clipRender();
+  };
+
   // ---------- zoom (images and paused videos) ----------
   const stage = $('stage');
   const zoom = { s: 1, x: 0, y: 0 };
@@ -1271,7 +1473,7 @@
   const KEY_ACTION = {
     ' ': 'playpause', k: 'playpause', r: 'replay', 0: 'replay', n: 'next', arrowright: 'next', arrowdown: 'next',
     g: 'nextFolder', l: 'folders', '/': 'search', i: 'details', v: 'type', '[': 'speed', ']': 'speed', t: 'rotate',
-    h: 'fav', x: 'hide', d: 'download', c: 'capture', z: 'zoomReset', '-': 'slower', _: 'slower', '=': 'faster', '+': 'faster',
+    h: 'fav', x: 'hide', d: 'download', c: 'capture', e: 'clip', z: 'zoomReset', '-': 'slower', _: 'slower', '=': 'faster', '+': 'faster',
     p: 'prev', arrowleft: 'prev', arrowup: 'prev', a: 'hold', m: 'mute', o: 'mode', f: 'full',
   };
   function keyAction(e) {
@@ -1305,6 +1507,7 @@
       case 'x': case 'X': hideCurrent(); break;
       case 'd': case 'D': downloadCurrent(); break;
       case 'c': case 'C': captureFrame(); break;
+      case 'e': case 'E': clip ? closeClip() : openClip(); break;
       case 'z': case 'Z': resetZoom(); break;
       case 'Escape': resetZoom(); break;
       case '-': case '_': adjustTime(-0.5); break;
@@ -1601,7 +1804,7 @@
     playFolder: 'Play whole folder (▶)', nextFolder: 'Next random folder', replay: 'Restart item', hold: 'Pause auto-advance',
     mode: 'Play order', mute: 'Mute', faster: 'Wait time +', slower: 'Wait time −', speed: 'Video speed', type: 'Photos / videos',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Back to 100%', zoom: 'Zoom by pinch / wheel / double-tap',
-    fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame',
+    fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame', clip: 'Clip video',
     details: 'Details', more: '⋯ More menu', menu: '☰ Menu', full: 'Full screen', cast: 'Cast', install: 'Install as app', settings: 'Settings',
   };
   const HOW_LABEL = { toolbar: 'toolbar', menu: 'menu', more: '⋯ menu', key: 'keys', swipe: 'swipe', tap: 'tap', wheel: 'wheel', pinch: 'pinch', panel: 'folder list' };

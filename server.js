@@ -265,8 +265,76 @@ const playerConfig = () => ({
   privateIdleMinutes: settings.privateIdleMinutes, showClock: settings.showClock,
   liveMode: settings.liveMode, burstSeconds: settings.burstSeconds, wakeMode: settings.wakeMode, wakeMinutes: settings.wakeMinutes,
   sleepEnabled: settings.sleepEnabled, sleepFrom: settings.sleepFrom, sleepTo: settings.sleepTo,
-  tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg, hw: media.tools.vaapi, immich: immich.configured },
+  tools: { capture: media.tools.exiftool, heic: media.tools.vips, transcode: media.tools.ffmpeg, hw: media.tools.vaapi, immich: immich.configured, clip: media.tools.ffmpeg },
 });
+
+// ---------- clips: cut part of a video, then download it or save it into a NAS folder ----------
+const SAVE_ROOT = path.resolve(process.env.SAVE_ROOT || '/media/save');   // writable mount for saved clips
+const CLIP_DIR = path.join(CONFIG_DIR, 'cache', 'clips');
+const clipJobs = new Map();   // job id -> { state, progress, error, file, name, savedAs, rootKey, created, kill }
+let clipQueue = Promise.resolve();
+const saveResolve = (rel) => within(SAVE_ROOT, String(rel || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''));
+async function saveRootStatus() {
+  try { await fsp.access(SAVE_ROOT, fs.constants.R_OK); } catch { return { available: false, writable: false }; }
+  try { await fsp.access(SAVE_ROOT, fs.constants.W_OK); return { available: true, writable: true }; } catch { return { available: true, writable: false }; }
+}
+function cleanName(n, fallback) {
+  let s = String(n || '').replace(/[\/\\:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
+  if (!s) s = fallback;
+  return s.slice(0, 150);
+}
+async function copyNoClobber(src, dir, name) {   // "clip.mp4", then "clip (2).mp4", ...
+  const ext = path.extname(name), stem = name.slice(0, name.length - ext.length);
+  for (let n = 1; n < 1000; n++) {
+    const target = path.join(dir, n === 1 ? name : `${stem} (${n})${ext}`);
+    try { await fsp.copyFile(src, target, fs.constants.COPYFILE_EXCL); return target; }
+    catch (e) { if (e.code !== 'EEXIST') throw e; }
+  }
+  throw new Error('Too many files with that name');
+}
+async function cleanClipDir(maxAgeMs = 3600e3) {
+  try {
+    for (const f of await fsp.readdir(CLIP_DIR)) {
+      const full = path.join(CLIP_DIR, f);
+      const st = await fsp.stat(full).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > maxAgeMs) await fsp.unlink(full).catch(() => {});
+    }
+  } catch {}
+  for (const [id, j] of clipJobs) if (Date.now() - j.created > 6 * 3600e3) clipJobs.delete(id);
+}
+setInterval(() => { cleanClipDir(); }, 15 * 60 * 1000).unref();
+function startClip({ abs, rootKey, start, end, exact, rotate, dest, folderAbs, folderRel, name }) {
+  const id = crypto.randomBytes(12).toString('base64url');
+  const ext = exact ? '.mp4' : (/\.(mp4|m4v|mov|mkv|webm)$/i.exec(abs) || ['.mkv'])[0].toLowerCase();
+  const file = path.join(CLIP_DIR, id + ext);
+  const fileName = name.toLowerCase().endsWith(ext) ? name : name + ext;
+  const job = { state: 'queued', progress: 0, error: null, file, name: fileName, savedAs: null, rootKey, dest, created: Date.now(), kill: null, cancelled: false };
+  clipJobs.set(id, job);
+  clipQueue = clipQueue.then(async () => {
+    if (job.cancelled) return;
+    job.state = 'cutting';
+    try {
+      await fsp.mkdir(CLIP_DIR, { recursive: true });
+      const run = media.cutClip(abs, file, { start, end, exact, rotate, onProgress: (f) => { job.progress = f; } });
+      job.kill = run.kill;
+      await run.done;
+      job.kill = null;
+      if (dest === 'nas') {
+        job.state = 'saving';
+        const saved = await copyNoClobber(file, folderAbs, fileName);
+        job.savedAs = [folderRel, path.basename(saved)].filter(Boolean).join('/');
+        await fsp.unlink(file).catch(() => {});
+        log(`Saved clip ${job.savedAs}`);
+      }
+      job.progress = 1; job.state = 'done';
+    } catch (e) {
+      job.state = 'error'; job.error = job.cancelled ? 'Cancelled' : e.message;
+      await fsp.unlink(file).catch(() => {});
+      if (!job.cancelled) log('Clip failed:', path.basename(abs), e.message);
+    }
+  });
+  return id;
+}
 
 // ---------- capture-date cache ----------
 const CACHE_DIR = path.join(CONFIG_DIR, 'cache');
@@ -372,7 +440,7 @@ async function saveMarks() {
 const USAGE_FILE = path.join(CONFIG_DIR, 'usage.json');
 const USAGE_ACTIONS = new Set(['replay', 'folders', 'nextFolder', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'hide', 'rotate',
   'download', 'more', 'capture', 'faster', 'slower', 'hold', 'mode', 'mute', 'full', 'settings', 'menu', 'details', 'cast',
-  'install', 'speed', 'type', 'next', 'prev', 'playpause', 'zoom', 'search', 'playFolder']);
+  'install', 'speed', 'type', 'next', 'prev', 'playpause', 'zoom', 'search', 'playFolder', 'clip']);
 const USAGE_HOW = new Set(['toolbar', 'menu', 'more', 'key', 'swipe', 'tap', 'wheel', 'pinch', 'panel']);
 let usage = { since: Date.now(), devices: {} };
 let usageDirty = false;
@@ -697,6 +765,52 @@ async function handle(req, res) {
     return sendJson(res, 200, { ok: true });
   }
 
+  // --- clips ---
+  if (p === '/api/clip' && req.method === 'POST') {
+    if (!media.tools.ffmpeg) return sendJson(res, 501, { error: 'ffmpeg is not available in this container' });
+    let b;
+    try { b = JSON.parse(await readBody(req, 8192)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+    const d = decId(String(b.id || ''));
+    const abs = d ? resolveIn(d.rootKey, d.rel) : null;
+    if (!abs || !VIDEO_TYPES[path.extname(abs).toLowerCase()]) return sendJson(res, 400, { error: 'Not a video' });
+    if (d.rootKey === 'private' && !authed()) return denied();
+    const start = Number(b.start), end = Number(b.end);
+    if (!(start >= 0) || !(end > start + 0.05) || end - start > 4 * 3600) return sendJson(res, 400, { error: 'Choose a start before the end' });
+    const dest = b.dest === 'nas' ? 'nas' : 'device';
+    let folderAbs = null, folderRel = '';
+    if (dest === 'nas') {
+      if (!authed()) return denied();   // writing to the NAS always needs the PIN
+      const st = await saveRootStatus();
+      if (!st.writable) return sendJson(res, 400, { error: `No writable save folder: mount one at ${SAVE_ROOT}` });
+      folderRel = String(b.folder || '').replace(/^\/+|\/+$/g, '');
+      folderAbs = saveResolve(folderRel);
+      try { if (!folderAbs || !(await fsp.stat(folderAbs)).isDirectory()) throw 0; } catch { return sendJson(res, 400, { error: 'That folder no longer exists' }); }
+    }
+    const base = path.basename(abs).replace(/\.[^.]+$/, '');
+    const name = cleanName(b.name, `${base} clip`);
+    const rotate = [90, 180, 270].includes(Number(b.rotate)) ? Number(b.rotate) : 0;
+    const job = startClip({ abs, rootKey: d.rootKey, start, end, exact: b.exact !== false, rotate, dest, folderAbs, folderRel, name });
+    return sendJson(res, 202, { job });
+  }
+  if (p.startsWith('/api/clip/')) {
+    const j = clipJobs.get(url.searchParams.get('job') || '');
+    if (!j) return sendJson(res, 404, { error: 'Clip not found (it may have expired)' });
+    if (j.rootKey === 'private' && !authed()) return denied();
+    if (p === '/api/clip/status' && req.method === 'GET') {
+      return sendJson(res, 200, { state: j.state, progress: j.progress, error: j.error, name: j.name, savedAs: j.savedAs, dest: j.dest });
+    }
+    if (p === '/api/clip/cancel' && req.method === 'POST') {
+      j.cancelled = true; if (j.kill) j.kill();
+      if (j.state === 'queued') { j.state = 'error'; j.error = 'Cancelled'; }
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === '/api/clip/file' && req.method === 'GET') {
+      if (j.state !== 'done' || j.dest !== 'device') return sendJson(res, 409, { error: 'Not ready' });
+      const type = j.name.endsWith('.webm') ? 'video/webm' : j.name.endsWith('.mkv') ? 'video/x-matroska' : j.name.endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
+      return serveFile(req, res, j.file, type, 'no-store', { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(j.name)}` });
+    }
+  }
+
   // --- PIN-protected endpoints ---
   if (p.startsWith('/api/')) {
     if (!authed()) return denied();
@@ -745,6 +859,36 @@ async function handle(req, res) {
           : `The ${rootKey} media root isn't mounted or readable (${e.code || e.message})`;
         return sendJson(res, 404, { error: msg });
       }
+    }
+
+    if (p === '/api/savefolders' && req.method === 'GET') {   // browse the writable save mount, for clips
+      const st = await saveRootStatus();
+      if (!st.writable) return sendJson(res, 200, { ...st, mount: SAVE_ROOT });
+      const rel = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
+      const abs = saveResolve(rel);
+      if (!abs) return sendJson(res, 400, { error: 'Invalid path' });
+      try {
+        const dirs = [];
+        for (const e of await fsp.readdir(abs, { withFileTypes: true })) {
+          if (e.name.startsWith('.') || e.name.startsWith('@') || e.name.startsWith('#') || SKIP_DIRS.has(e.name)) continue;
+          let isDir = e.isDirectory();
+          if (e.isSymbolicLink()) { try { isDir = (await fsp.stat(path.join(abs, e.name))).isDirectory(); } catch { isDir = false; } }
+          if (isDir) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
+        }
+        dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        return sendJson(res, 200, { ...st, path: rel, parent: rel ? rel.split('/').slice(0, -1).join('/') : null, dirs });
+      } catch (e) { return sendJson(res, 404, { error: `Cannot open folder (${e.code || e.message})` }); }
+    }
+    if (p === '/api/savefolders' && req.method === 'POST') {   // new folder inside the save mount
+      let b;
+      try { b = JSON.parse(await readBody(req, 4096)); } catch { return sendJson(res, 400, { error: 'Invalid JSON' }); }
+      const parent = saveResolve(b.path);
+      const name = cleanName(b.name, '');
+      if (!parent || !name) return sendJson(res, 400, { error: 'Give the folder a name' });
+      const rel = [String(b.path || '').replace(/^\/+|\/+$/g, ''), name].filter(Boolean).join('/');
+      const abs = saveResolve(rel);
+      try { await fsp.mkdir(abs); } catch (e) { return sendJson(res, 400, { error: e.code === 'EEXIST' ? 'That folder already exists' : `Could not create it (${e.code || e.message})` }); }
+      return sendJson(res, 200, { path: rel });
     }
 
     if (p === '/api/nas' && req.method === 'GET') {   // browse the NAS library mount, to add folders
@@ -807,6 +951,7 @@ async function handle(req, res) {
   await loadMeta();
   await loadMarks();
   await loadUsage();
+  cleanClipDir(0).catch(() => {});
   await loadSeen();
   await convert.init(CONFIG_DIR, {
     schedule: () => settings.convertSchedule,

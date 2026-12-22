@@ -348,3 +348,46 @@ body.zoomed #controls #btnZoomReset { display: flex; }
 .nasAdd .added li small { color: #888; }
 .nasAdd .added button { background: none; border: 0; opacity: .6; padding: 2px 8px; }
 .nasAdd .nasBrowser { margin-top: 8px; border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
+
+/* clip bar */
+#clipBar { position: fixed; left: 12px; right: 64px; bottom: 44px; z-index: 30; background: rgba(20,20,20,.92); border: 1px solid #333;
+  border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; backdrop-filter: blur(6px); }
+#clipBar[hidden] { display: none; }
+.clipRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.clipPt { display: flex; align-items: center; gap: 6px; }
+.clipPt span, .clipOpt { color: #aaa; }
+.clipPt input { width: 76px; background: #111; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 5px 6px; font: inherit; font-variant-numeric: tabular-nums; }
+#clipBar button { background: #2a2a2a; color: #eee; border: 1px solid #3a3a3a; border-radius: 8px; padding: 6px 10px; font: inherit; cursor: pointer; }
+#clipBar button.primary { background: #fff; color: #000; border-color: #fff; font-weight: 600; }
+#clipBar button:disabled { opacity: .45; cursor: default; }
+#clipBar select, .clipName input { background: #111; color: #fff; border: 1px solid #444; border-radius: 6px; padding: 5px 6px; font: inherit; margin-left: 4px; }
+.clipName { flex: 1; display: flex; align-items: center; min-width: 180px; }
+.clipName input { flex: 1; min-width: 0; }
+#clipLen { color: #9cf; font-variant-numeric: tabular-nums; }
+#clipLen.bad { color: #f88; }
+#clipMsg { color: #ccc; }
+.clipFolderBtn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tClip { position: absolute; top: 0; bottom: 0; background: rgba(255, 200, 60, .55); border-radius: 2px; pointer-events: none; }
+#tBar { position: relative; }
+body.clipping #timeline { opacity: 1 !important; }
+#folderPick { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+#folderPick[hidden] { display: none; }
+.fpCard { width: min(440px, 92vw); max-height: 80vh; display: flex; flex-direction: column; background: #1a1a1a; border: 1px solid #333; border-radius: 12px; overflow: hidden; font-size: 14px; }
+.fpHead { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid #2a2a2a; }
+.fpHead button { background: none; border: 0; color: #aaa; font-size: 16px; cursor: pointer; }
+.fpCrumb { padding: 8px 12px; background: #1f1f1f; font-size: 13px; }
+.fpCrumb a { color: #9cf; cursor: pointer; }
+.fpList { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 120px; }
+.fpList li { border-top: 1px solid #222; }
+.fpList li button { width: 100%; text-align: left; background: none; border: 0; color: #eee; padding: 9px 12px; cursor: pointer; font: inherit; }
+.fpList li button:hover { background: #222; }
+.fpList li.msg { padding: 10px 12px; opacity: .7; }
+.fpFoot { display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid #2a2a2a; }
+.fpFoot button { background: #2a2a2a; color: #eee; border: 1px solid #3a3a3a; border-radius: 8px; padding: 7px 12px; cursor: pointer; font: inherit; }
+.fpFoot button.primary { background: #fff; color: #000; }
+.fpFoot button:disabled { opacity: .45; }
+@media (max-width: 700px), (max-height: 500px) {
+  #clipBar { left: 6px; right: 50px; bottom: 40px; padding: 8px; gap: 6px; font-size: 12px; }
+  .clipPt input { width: 64px; }
+  #clipBar select { max-width: 150px; }
+}

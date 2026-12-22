@@ -3,6 +3,15 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.12.0 — 2026-12-22
+
+- Clip videos: the scissors button (or E; on phones Menu → Clip part of this video) opens a clip bar. Set the start
+  and end (Set to now, or type m:ss.s), preview it, and save. Exact re-encodes to H.264/AAC MP4, frame-accurate,
+  with your rotation applied; Fast copies the original streams and starts at the nearest keyframe before the start.
+  Save to this device (desktop Chrome/Edge let you pick any folder; other browsers download) or to any folder inside
+  a writable `/media/save` mount on the NAS, where new folders can be created; existing files are never overwritten.
+  Saving to the NAS always asks for the PIN; clipping a private video does too
+
 ## 1.11.0 — 2026-12-22
 
 - Add folders on the fly: mount a whole NAS volume read-only at `/media/library` once, then add any folder inside it

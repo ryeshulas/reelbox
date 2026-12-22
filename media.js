@@ -231,6 +231,45 @@ function convertFile(abs, out) {
   });
 }
 
+// ---------- clips: cut part of a video into a new file ----------
+// exact: re-encode to H.264/AAC MP4, frame-accurate, can rotate. fast: copy the streams, starts at the keyframe
+// before `start`, keeps the original codecs (and container where possible). Returns { kill, done: Promise }.
+const ROTATE_VF = { 90: 'transpose=1', 180: 'hflip,vflip', 270: 'transpose=2' };
+function cutClip(abs, out, { start, end, exact, rotate, onProgress }) {
+  const dur = Math.max(0.1, end - start);
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-progress', 'pipe:1', '-nostats',
+    '-ss', start.toFixed(3), '-i', abs, '-t', dur.toFixed(3), '-map', '0:v:0', '-map', '0:a:0?'];
+  if (exact) {
+    if (ROTATE_VF[rotate]) args.push('-vf', ROTATE_VF[rotate]);
+    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-profile:v', 'high',
+      '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-f', 'mp4');
+  } else {
+    args.push('-c', 'copy', '-avoid_negative_ts', 'make_zero');
+    if (/\.(mp4|m4v|mov)$/i.test(out)) args.push('-movflags', '+faststart');
+  }
+  args.push('-y', out);
+  const p = spawn('nice', ['-n', '10', 'ffmpeg', ...args]);
+  let err = '', buf = '';
+  p.stdout.on('data', (c) => {
+    buf += c;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i); buf = buf.slice(i + 1);
+      const m = /^out_time_(?:us|ms)=(\d+)/.exec(line);
+      if (m && onProgress) onProgress(Math.min(0.99, Number(m[1]) / 1e6 / dur));
+    }
+  });
+  p.stderr.on('data', (c) => { if (err.length < 4000) err += c; });
+  const done = new Promise((resolve, reject) => {
+    p.on('error', reject);
+    p.on('close', (code, sig) => {
+      if (code === 0) return resolve();
+      reject(new Error(sig ? 'Cancelled' : (err.trim().split('\n').pop() || `ffmpeg exit ${code}`)));
+    });
+  });
+  return { kill: () => { try { p.kill('SIGKILL'); } catch {} }, done };
+}
+
 // ---------- details (for the info panel) ----------
 function readDetails(abs) {
   return new Promise((resolve) => {
@@ -246,4 +285,4 @@ function readDetails(abs) {
   });
 }
 
-module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode, readDetails, videoCodec, convertFile };
+module.exports = { tools, readCaptureDates, initCache, heicToJpeg, probeDuration, transcode, readDetails, videoCodec, convertFile, cutClip };
