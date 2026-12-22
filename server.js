@@ -13,6 +13,8 @@ const immich = require('./immich');
 const convert = require('./convert');
 
 const PORT = parseInt(process.env.PORT || '8788', 10);
+// Optional: a read-only mount of a whole NAS volume; folders inside it can be added as public or private in Settings
+const LIBRARY_ROOT = path.resolve(process.env.LIBRARY_ROOT || '/media/library');
 const ROOTS = {
   public: path.resolve(process.env.PUBLIC_ROOT || '/media/public'),
   private: path.resolve(process.env.PRIVATE_ROOT || '/media/private'),
@@ -60,6 +62,7 @@ const DEFAULT_SETTINGS = {
   privateExcluded: [],        // folders under PRIVATE_ROOT not to play
   hideNames: [],              // folder names hidden wherever they appear, in both roots (e.g. thumbs)
   hideExceptions: [],         // 'public:path' / 'private:path' folders shown despite a name rule
+  addedFolders: { public: [], private: [] },   // [{ name, path }] folders from LIBRARY_ROOT, shown at the top of that root
   privateIncludesPublic: false,
   includeVideos: true,
   includeImages: true,
@@ -91,13 +94,23 @@ let library = { version: 0, scanning: false, scannedAt: null, public: [], privat
 // ---------- helpers ----------
 function log(...a) { console.log(new Date().toISOString(), ...a); }
 
-function resolveIn(rootKey, rel) {
+function within(base, rel) {
+  const abs = path.resolve(base, '.' + path.sep + rel);
+  return abs === base || abs.startsWith(base + path.sep) ? abs : null;
+}
+const libResolve = (rel) => within(LIBRARY_ROOT, String(rel || '').replace(/\\/g, '/'));
+const addedList = (rootKey, added = settings.addedFolders) => (added && added[rootKey]) || [];
+// rel paths whose first part is an added folder's name live in the NAS library; everything else in the root's own mount
+function resolveIn(rootKey, rel, added) {
   const root = ROOTS[rootKey];
   if (!root) return null;
   rel = String(rel || '').replace(/\\/g, '/');
-  const abs = path.resolve(root, '.' + path.sep + rel);
-  if (abs !== root && !abs.startsWith(root + path.sep)) return null;
-  return abs;
+  if (rel) {
+    const i = rel.indexOf('/'), first = i < 0 ? rel : rel.slice(0, i);
+    const a = addedList(rootKey, added).find((x) => x.name === first);
+    if (a) { const base = libResolve(a.path); return base && within(base, i < 0 ? '' : rel.slice(i + 1)); }
+  }
+  return within(root, rel);
 }
 const toRel = (root, abs) => path.relative(root, abs).split(path.sep).join('/');
 const encId = (prefix, rel) => Buffer.from(`${prefix}:${rel}`, 'utf8').toString('base64url');
@@ -162,24 +175,54 @@ function clampNum(v, lo, hi, dflt) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 }
-function cleanFolders(list, rootKey) {
+function cleanFolders(list, rootKey, added) {
   return [...new Set(list
     .map((f) => String(f).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
-    .filter((f) => resolveIn(rootKey, f) !== null))];
+    .filter((f) => resolveIn(rootKey, f, added) !== null))];
+}
+// Folders added from the NAS library: must exist; each gets a unique top-level name in its root
+function cleanAdded(input, base) {
+  const out = { public: [], private: [] };
+  const taken = { public: new Set(), private: new Set() };
+  for (const k of ['public', 'private']) {
+    try { for (const e of fs.readdirSync(ROOTS[k])) taken[k].add(e); } catch {}
+  }
+  const privPaths = new Set();
+  for (const k of ['private', 'public']) {   // private first: a folder can't be both
+    const list = Array.isArray(input && input[k]) ? input[k] : addedList(k, base);
+    for (const raw of list.slice(0, 50)) {
+      const p = String((raw && raw.path) ?? raw ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      const abs = libResolve(p);
+      if (!abs || out[k].some((x) => x.path === p) || (k === 'public' && privPaths.has(p))) continue;
+      try { if (!fs.statSync(abs).isDirectory()) continue; } catch { continue; }
+      const prev = addedList(k, base).find((x) => x.path === p);   // keep its name, so favourites stay put
+      let name = prev ? prev.name : (path.basename(abs) || 'NAS');
+      if (!prev || taken[k].has(name)) {
+        const stem = name; let n = 2;
+        while (taken[k].has(name)) name = `${stem} (${n++})`;
+      }
+      taken[k].add(name);
+      out[k].push({ name, path: p });
+      if (k === 'private') privPaths.add(p);
+    }
+  }
+  return out;
 }
 function sanitizeSettings(input, base) {
   const s = { ...base };
-  if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public').filter(Boolean);
+  if (input.addedFolders && typeof input.addedFolders === 'object') s.addedFolders = cleanAdded(input.addedFolders, base.addedFolders);
+  const added = s.addedFolders;
+  if (Array.isArray(input.publicExcluded)) s.publicExcluded = cleanFolders(input.publicExcluded, 'public', added).filter(Boolean);
   if (Array.isArray(input.hideNames)) {
     s.hideNames = [...new Set(input.hideNames.map((n) => String(n).trim()).filter((n) => n && !/[\\/]/.test(n) && n.length <= 100))].slice(0, 200);
   }
   if (Array.isArray(input.hideExceptions)) {
     s.hideExceptions = [...new Set(input.hideExceptions.map(String).filter((x) => {
       const i = x.indexOf(':'); const root = x.slice(0, i);
-      return (root === 'public' || root === 'private') && resolveIn(root, x.slice(i + 1)) !== null;
+      return (root === 'public' || root === 'private') && resolveIn(root, x.slice(i + 1), added) !== null;
     }))].slice(0, 500);
   }
-  if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private').filter(Boolean);
+  if (Array.isArray(input.privateExcluded)) s.privateExcluded = cleanFolders(input.privateExcluded, 'private', added).filter(Boolean);
   if (['always', 'minutes', 'off'].includes(input.wakeMode)) s.wakeMode = input.wakeMode;
   if ('wakeMinutes' in input) s.wakeMinutes = clampNum(input.wakeMinutes, 1, 1440, base.wakeMinutes);
   if (['night', 'always', 'off'].includes(input.convertSchedule)) s.convertSchedule = input.convertSchedule;
@@ -198,7 +241,7 @@ function sanitizeSettings(input, base) {
   if (input.folderOrder === 'oldest' || input.folderOrder === 'newest') s.folderOrder = input.folderOrder;
   return s;
 }
-const sourceKey = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.includeVideos, s.includeImages]);
+const sourceKey = (s) => JSON.stringify([s.addedFolders, s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.includeVideos, s.includeImages]);
 
 async function loadSettings() {
   try {
@@ -286,18 +329,26 @@ function scheduleScan() {
   const wait = Math.max(8000, 30000 - (Date.now() - lastScanStart));   // settle, and at most one scan per 30 s
   watchTimer = setTimeout(() => scan(), wait);
 }
+const watchers = new Map();   // path -> fs.FSWatcher
 function startWatchers() {
   if (String(process.env.WATCH || 'auto').toLowerCase() === 'off') return;
-  for (const [k, root] of Object.entries(ROOTS)) {
+  const want = new Map();
+  for (const [k, root] of Object.entries(ROOTS)) want.set(root, `${k} folders`);
+  for (const k of ['public', 'private']) for (const a of addedList(k)) { const abs = libResolve(a.path); if (abs) want.set(abs, `${k} folder ${a.name}`); }
+  for (const [p, w] of watchers) if (!want.has(p)) { try { w.close(); } catch {} watchers.delete(p); }
+  for (const [p, label] of want) {
+    if (watchers.has(p)) continue;
     try {
-      fs.watch(root, { recursive: true }, (ev, name) => {
+      const w = fs.watch(p, { recursive: true }, (ev, name) => {
         const n = String(name || '');
         if (!n || n.split('/').some((x) => x.startsWith('.') || SKIP_DIRS.has(x))) return;
         scheduleScan();
-      }).on('error', (e) => log(`Stopped watching ${k} folders (${e.code || e.message}); relying on periodic rescans`));
-      log(`Watching ${k} folders for changes`);
+      });
+      w.on('error', (e) => { watchers.delete(p); log(`Stopped watching ${label} (${e.code || e.message}); relying on periodic rescans`); });
+      watchers.set(p, w);
+      log(`Watching ${label} for changes`);
     } catch (e) {
-      if (e.code !== 'ENOENT') log(`Can't watch ${k} folders (${e.code || e.message}); new files appear at the next rescan`);
+      if (e.code !== 'ENOENT') log(`Can't watch ${label} (${e.code || e.message}); new files appear at the next rescan`);
     }
   }
 }
@@ -373,6 +424,10 @@ async function scan() {
     const hiddenDir = (name, rel) => skip.has(rel) || (names.has(name.toLowerCase()) && !except.has(rel));
     const root = ROOTS[rootKey], prefix = SCOPES[rootKey];
     const found = new Map();
+    // public never walks into a NAS folder that was added as private
+    const blocked = new Set(rootKey === 'public' ? addedList('private').map((a) => libResolve(a.path)).filter(Boolean) : []);
+    let base = root, relPrefix = '';
+    const relOf = (full) => { const r = toRel(base, full); return relPrefix ? (r ? `${relPrefix}/${r}` : relPrefix) : r; };
     async function walk(dir, depth) {
       let entries;
       try { entries = await fsp.readdir(dir, { withFileTypes: true }); }
@@ -386,14 +441,14 @@ async function scan() {
           try { const st = await fsp.stat(full); isDir = st.isDirectory(); isFile = st.isFile(); } catch { continue; }
         }
         if (isDir) {
-          if (!SKIP_DIRS.has(ent.name) && depth < 40 && !hiddenDir(ent.name, toRel(root, full))) subdirs.push(full);
+          if (!SKIP_DIRS.has(ent.name) && depth < 40 && !blocked.has(full) && !hiddenDir(ent.name, relOf(full))) subdirs.push(full);
         } else if (isFile) {
           const ext = path.extname(ent.name).toLowerCase();
           const t = VIDEO_TYPES[ext] ? 'v' : IMAGE_TYPES[ext] ? 'i' : null;
           if (!t || (t === 'v' && !includeVideos) || (t === 'i' && !includeImages)) continue;
           if (TRANSCODE_EXT.has(ext) && !media.tools.ffmpeg) continue;   // can't play these without ffmpeg
           if (HEIC_EXT.has(ext) && !media.tools.vips) continue;
-          const rel = toRel(root, full);
+          const rel = relOf(full);
           if (!found.has(rel)) files.push({ full, rel, t });
         }
       }
@@ -428,6 +483,12 @@ async function scan() {
       for (const d of subdirs) await walk(d, depth + 1);
     }
     try { await fsp.access(root); await walk(root, 0); } catch { /* root not mounted */ }
+    for (const a of addedList(rootKey)) {   // folders added from the NAS library
+      const abs = libResolve(a.path);
+      if (!abs || hiddenDir(a.name, a.name)) continue;
+      base = abs; relPrefix = a.name;
+      try { await fsp.access(abs); await walk(abs, 1); } catch { log(`Added ${rootKey} folder not readable: ${a.path}`); }
+    }
     return [...found.values()];
   }
 
@@ -654,7 +715,7 @@ async function handle(req, res) {
       const before = sourceKey(settings);
       settings = sanitizeSettings(input, settings);
       try { await saveSettings(); } catch (e) { return sendJson(res, 500, { error: 'Could not save settings: ' + e.message }); }
-      if (before !== sourceKey(settings)) scan();
+      if (before !== sourceKey(settings)) { scan(); startWatchers(); }
       convert.loop().catch(() => {});
       return sendJson(res, 200, settings);
     }
@@ -664,14 +725,17 @@ async function handle(req, res) {
       const rel = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
       const abs = resolveIn(rootKey, rel);
       if (!abs) return sendJson(res, 400, { error: 'Invalid path' });
+      const top = rel ? [] : addedList(rootKey).map((a) => ({ name: a.name, path: a.name, added: a.path }));
       try {
-        const entries = await fsp.readdir(abs, { withFileTypes: true });
-        const dirs = [];
+        let entries = [];
+        try { entries = await fsp.readdir(abs, { withFileTypes: true }); }
+        catch (e) { if (!top.length) throw e; }
+        const dirs = [...top];
         for (const e of entries) {
           if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
           let isDir = e.isDirectory();
           if (e.isSymbolicLink()) { try { isDir = (await fsp.stat(path.join(abs, e.name))).isDirectory(); } catch { isDir = false; } }
-          if (isDir) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
+          if (isDir && !top.some((t) => t.name === e.name)) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
         }
         dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
         const parent = rel ? rel.split('/').slice(0, -1).join('/') : null;
@@ -680,6 +744,27 @@ async function handle(req, res) {
         const msg = rel ? `Cannot open folder (${e.code || e.message})`
           : `The ${rootKey} media root isn't mounted or readable (${e.code || e.message})`;
         return sendJson(res, 404, { error: msg });
+      }
+    }
+
+    if (p === '/api/nas' && req.method === 'GET') {   // browse the NAS library mount, to add folders
+      const rel = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
+      const abs = libResolve(rel);
+      if (!abs) return sendJson(res, 400, { error: 'Invalid path' });
+      try {
+        const entries = await fsp.readdir(abs, { withFileTypes: true });
+        const dirs = [];
+        for (const e of entries) {
+          if (e.name.startsWith('.') || e.name.startsWith('@') || e.name.startsWith('#') || SKIP_DIRS.has(e.name)) continue;
+          let isDir = e.isDirectory();
+          if (e.isSymbolicLink()) { try { isDir = (await fsp.stat(path.join(abs, e.name))).isDirectory(); } catch { isDir = false; } }
+          if (isDir) dirs.push({ name: e.name, path: rel ? `${rel}/${e.name}` : e.name });
+        }
+        dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+        return sendJson(res, 200, { available: true, path: rel, parent: rel ? rel.split('/').slice(0, -1).join('/') : null, dirs });
+      } catch (e) {
+        if (!rel) return sendJson(res, 200, { available: false, mount: LIBRARY_ROOT });
+        return sendJson(res, 404, { error: `Cannot open folder (${e.code || e.message})` });
       }
     }
 

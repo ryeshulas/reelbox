@@ -1076,18 +1076,43 @@
     if (!cur || cur.t !== 'v' || !video.paused || !video.videoWidth) { toast('Pause a video to capture a frame'); return; }
     const vw = video.videoWidth, vh = video.videoHeight, side = rot % 180 !== 0;
     const c = document.createElement('canvas');
-    c.width = side ? vh : vw; c.height = side ? vw : vh;
     const g = c.getContext('2d');
-    g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180);
-    g.drawImage(video, -vw / 2, -vh / 2);
+    const zoomed = zoom.s > 1;
+    if (!zoomed) {   // the whole frame at full resolution (rotated if you rotated it)
+      c.width = side ? vh : vw; c.height = side ? vw : vh;
+      g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180);
+      g.drawImage(video, -vw / 2, -vh / 2);
+    } else {   // zoomed in: exactly the part you see, at the video's own resolution
+      const ew = video.offsetWidth, eh = video.offsetHeight, cs = getComputedStyle(video);
+      const k = cs.objectFit === 'cover' ? Math.max(ew / vw, eh / vh) : Math.min(ew / vw, eh / vh);
+      const pw = vw * k, ph = vh * k;   // the picture's size inside the player box, before zoom
+      const pos = (cs.objectPosition || '50% 50%').split(/\s+/);
+      const off = (v, free) => (String(v).endsWith('%') ? (parseFloat(v) / 100) * free : parseFloat(v) || 0);
+      const dx = off(pos[0], ew - pw), dy = off(pos[1] ?? '50%', eh - ph);
+      const M = new DOMMatrix(cs.transform && cs.transform !== 'none' ? cs.transform : undefined)
+        .preMultiplySelf(new DOMMatrix().translateSelf(video.offsetLeft, video.offsetTop));
+      const pts = [[dx, dy], [dx + pw, dy], [dx, dy + ph], [dx + pw, dy + ph]].map(([x, y]) => M.transformPoint(new DOMPoint(x, y)));
+      const W = stage.clientWidth, H = stage.clientHeight;
+      const x0 = Math.max(0, Math.min(...pts.map((q) => q.x))), x1 = Math.min(W, Math.max(...pts.map((q) => q.x)));
+      const y0 = Math.max(0, Math.min(...pts.map((q) => q.y))), y1 = Math.min(H, Math.max(...pts.map((q) => q.y)));
+      if (x1 - x0 < 2 || y1 - y0 < 2) { toast('Nothing of the video is on screen to capture'); return; }
+      // one video pixel per output pixel, but never smaller than the screen and never huge
+      let F = Math.max(1, 1 / (k * zoom.s));
+      F = Math.min(F, 8192 / Math.max(x1 - x0, y1 - y0));
+      c.width = Math.round((x1 - x0) * F); c.height = Math.round((y1 - y0) * F);
+      g.imageSmoothingQuality = 'high';
+      g.setTransform(F, 0, 0, F, -x0 * F, -y0 * F);
+      g.transform(M.a, M.b, M.c, M.d, M.e, M.f);
+      g.drawImage(video, dx, dy, pw, ph);
+    }
     const t = vTime(), m = Math.floor(t / 60), sec = (t % 60).toFixed(1).padStart(4, '0');
     const base = cur.n.split('/').pop().replace(/\.[^.]+$/, '');
     c.toBlob((blob) => {
       if (!blob) { toast('Could not capture this frame'); return; }
       const u = URL.createObjectURL(blob);
-      saveUrl(u, `${base}_${m}m${sec}s.jpg`);
+      saveUrl(u, `${base}_${m}m${sec}s${zoomed ? `_zoom${Math.round(zoom.s * 100)}` : ''}.jpg`);
       setTimeout(() => URL.revokeObjectURL(u), 10000);
-      toast('Frame saved', 1200);
+      toast(zoomed ? `Zoomed snapshot saved (${c.width}×${c.height})` : 'Frame saved', 1500);
     }, 'image/jpeg', 0.95);
   }
 
@@ -1569,7 +1594,7 @@
 
   // ---------- settings panel ----------
   let draft = null, draftSources = '';
-  const sourcesOf = (s) => JSON.stringify([s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
+  const sourcesOf = (s) => JSON.stringify([s.addedFolders, s.publicExcluded, s.privateExcluded, s.hideNames, s.hideExceptions, s.privateIncludesPublic, s.includeVideos, s.includeImages]);
   // ---------- Settings: button usage report (desktop only) ----------
   const USAGE_LABEL = {
     playpause: 'Play / pause', next: 'Next item', prev: 'Previous item', folders: 'Folders', search: 'Folder search',
@@ -1688,11 +1713,17 @@
     draft.hideNames = draft.hideNames || []; draft.hideExceptions = draft.hideExceptions || [];
     pickers.length = 0;
     document.querySelectorAll('.picker').forEach((el) => initPicker(el));
+    document.querySelectorAll('.nasAdd').forEach((el) => initNasAdd(el));
     renderNameRules();
     $('settings').hidden = false;
   }
+  let foldersChanged = false;   // NAS folders added/removed (saved straight away) → reload the library on close
   async function closeSettings() {
     $('settings').hidden = true; draft = null;
+    if (foldersChanged) {
+      foldersChanged = false; libScanning = true;
+      setTimeout(async () => { await waitForScan(); await switchLibrary(); }, 300);
+    }
     if (mode === 'public') await dropToken();   // settings-only unlock ends when the panel closes
   }
   $('btnCloseSettings').onclick = closeSettings;
@@ -1817,6 +1848,81 @@
     pickers.push({ refresh: () => { renderSelected(); browse(here); } });
     renderSelected();
     browse('');
+  }
+
+  // Folders added from the NAS library mount (LIBRARY_ROOT): saved as soon as you add or remove one
+  function initNasAdd(el) {
+    const root = el.dataset.root;
+    let browsing = false, here = '';
+    el.innerHTML = '<ul class="added"></ul><button class="ghost addBtn" type="button">＋ Add a folder from the NAS…</button>'
+      + '<div class="nasBrowser" hidden><div class="crumb"></div><ul class="list"></ul></div>';
+    const ul = el.querySelector('.added'), btn = el.querySelector('.addBtn'), box = el.querySelector('.nasBrowser');
+    const crumb = box.querySelector('.crumb'), list = box.querySelector('.list');
+    const mine = () => ((draft.addedFolders || {})[root] || []);
+    const other = () => ((draft.addedFolders || {})[root === 'private' ? 'public' : 'private'] || []);
+    async function saveAdded(next, msg) {
+      const body = { addedFolders: { ...(draft.addedFolders || { public: [], private: [] }), [root]: next } };
+      try {
+        const saved = await api('api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        draft.addedFolders = saved.addedFolders;
+        ['publicExcluded', 'privateExcluded', 'hideExceptions'].forEach((k) => { draft[k] = saved[k]; });
+        foldersChanged = true;
+        toast(msg, 1500);
+      } catch (e) { toast('Could not save: ' + e.message, 4000); }
+      render(); refreshPickers(); if (browsing) browse(here);
+    }
+    function render() {
+      ul.innerHTML = '';
+      mine().forEach((a) => {
+        const li = document.createElement('li');
+        const t = document.createElement('span'); t.textContent = `📁 ${a.name}`;
+        const s = document.createElement('small'); s.textContent = '  NAS / ' + a.path.split('/').join(' / '); t.appendChild(s);
+        const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = `Stop playing ${a.path}`;
+        x.onclick = () => saveAdded(mine().filter((y) => y.path !== a.path), `Removed ${a.name}`);
+        li.append(t, x); ul.appendChild(li);
+      });
+      btn.textContent = browsing ? 'Done adding' : '＋ Add a folder from the NAS…';
+      box.hidden = !browsing;
+    }
+    async function browse(p) {
+      here = p;
+      list.innerHTML = '<li class="msg">Loading…</li>';
+      let data;
+      try { data = await api(`api/nas?path=${encodeURIComponent(p)}`); }
+      catch (e) { if (p) return browse(''); list.innerHTML = ''; const li = document.createElement('li'); li.className = 'msg'; li.textContent = e.message; list.appendChild(li); return; }
+      if (here !== p) return;
+      crumb.innerHTML = ''; list.innerHTML = '';
+      if (!data.available) {
+        const li = document.createElement('li'); li.className = 'msg';
+        li.textContent = `The NAS isn't mounted. Add a read-only volume at ${data.mount} to the stack (for example /volume1:${data.mount}:ro) and redeploy once; after that, folders can be added here any time.`;
+        list.appendChild(li); return;
+      }
+      const parts = p ? p.split('/') : [];
+      const mk = (txt, target) => { const a = document.createElement('a'); a.textContent = txt; a.onclick = () => browse(target); return a; };
+      crumb.appendChild(mk('NAS', ''));
+      parts.forEach((part, i) => { crumb.append(' / '); crumb.appendChild(mk(part, parts.slice(0, i + 1).join('/'))); });
+      if (data.parent !== null) {
+        const li = document.createElement('li');
+        const o = document.createElement('button'); o.className = 'open'; o.textContent = '⬑ Up'; o.onclick = () => browse(data.parent);
+        li.appendChild(o); list.appendChild(li);
+      }
+      data.dirs.forEach((d) => {
+        const li = document.createElement('li');
+        const o = document.createElement('button'); o.className = 'open'; o.textContent = '📁 ' + d.name; o.title = 'Open to see its subfolders';
+        o.onclick = () => browse(d.path);
+        const a = document.createElement('button'); a.className = 'add';
+        if (mine().some((x) => x.path === d.path)) { a.textContent = '✓ Added'; a.disabled = true; }
+        else if (other().some((x) => x.path === d.path)) { a.textContent = root === 'private' ? 'Added as public' : 'Added as private'; a.disabled = true; }
+        else {
+          a.textContent = root === 'private' ? 'Add as private' : 'Add as public';
+          a.onclick = () => saveAdded(mine().concat({ path: d.path }), `Added ${d.name} — it plays once you close Settings`);
+        }
+        li.append(o, a); list.appendChild(li);
+      });
+      if (!data.dirs.length) { const li = document.createElement('li'); li.className = 'msg'; li.textContent = 'No subfolders'; list.appendChild(li); }
+    }
+    btn.onclick = () => { browsing = !browsing; render(); if (browsing) browse(here); };
+    render();
   }
 
   // Name rules: hide every folder with a given name, in both roots

@@ -140,12 +140,14 @@
       <section>
         <h3>Public folders</h3>
         <p class="note">Everything under the public root plays by default, no PIN needed. Hide any folders you don't want played.</p>
+        <div class="nasAdd" data-root="public"></div>
         <div class="picker" data-root="public"></div>
       </section>
 
       <section>
         <h3>Private folders</h3>
         <p class="note">Everything under the private root plays after the PIN is entered. Hide any folders you don't want played.</p>
+        <div class="nasAdd" data-root="private"></div>
         <div class="picker" data-root="private"></div>
         <label class="row"><input type="checkbox" id="setPrivateIncludesPublic"> Private mode also plays public folders</label>
         <label class="row num">Lock private mode after this many idle minutes (0 = never)

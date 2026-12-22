@@ -176,6 +176,16 @@ the default, and it resets on page reload or when you save new defaults.
 by name (Playback, This item, Screen), plus wait time, video speed and photos/videos. On any touch screen, press and
 hold a toolbar button to see its name without pressing it.
 
+**Adding folders from Settings.** Mount a whole NAS volume read-only at `/media/library` (for example
+`- /volume1:/media/library:ro`) and redeploy once. After that, Settings → Public folders / Private folders →
+＋ Add a folder from the NAS… lets you pick any folder inside it; it's saved straight away and plays when Settings closes.
+Added folders sit at the top level of that root next to anything mounted at `/media/public` or `/media/private`, and
+use the folder's name (with "(2)" added if that name is taken). Remove one with ✕. A folder can only be public or
+private, and a private folder inside a public one is skipped in public mode. Set `LIBRARY_ROOT` to use another path.
+
+**Snapshots.** Pause a video and press the camera button (or C) to save the frame as a JPEG. When zoomed in, the
+snapshot is exactly the zoomed part you see, at the video's own resolution.
+
 **Button usage.** Reelbox counts which controls get used and how (toolbar, phone Menu, keys, swipes, taps…),
 separately for the phone and desktop layouts, to help decide what belongs on the toolbar. Only counts are kept — no file
 names — in `/config/usage.json`. View or reset them in Settings → Button usage (shown on desktop only).

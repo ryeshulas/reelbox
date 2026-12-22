@@ -24,6 +24,9 @@ services:
       - ${CONFIG_PATH}:/config
       - ${PUBLIC_MEDIA_PATH}:/media/public:ro
       - ${PRIVATE_MEDIA_PATH}:/media/private:ro
+      # Optional: a whole NAS volume, read-only. Folders inside it can then be added as public or private
+      # from Settings at any time, without editing the stack again.
+      # - /volume1:/media/library:ro
     # Optional: Intel Quick Sync for faster video conversion (UGREEN DXP4800 Plus and other Intel NAS).
     # Uncomment both blocks and set RENDER_GID in .env (find it with: stat -c %g /dev/dri/renderD128)
     # devices:

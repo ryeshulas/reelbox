@@ -3,6 +3,16 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.11.0 — 2026-12-22
+
+- Add folders on the fly: mount a whole NAS volume read-only at `/media/library` once, then add any folder inside it
+  as private or public from Settings (＋ Add a folder from the NAS…). Added folders appear at the top of that root,
+  play as soon as Settings closes, are watched for new files, and can be removed with ✕. A folder can't be both;
+  a private folder inside a public one is never played in public mode. The existing `/media/public` and
+  `/media/private` mounts keep working alongside
+- Zoomed snapshots: saving the paused frame (camera button or C) while zoomed in saves exactly the part on screen,
+  at the video's own resolution (rotation included); not zoomed, it saves the whole frame as before
+
 ## 1.10.0 — 2026-12-21
 
 - Button usage: Reelbox counts which controls you use and how (toolbar, phone Menu, ⋯ menu, keys, swipe, tap,

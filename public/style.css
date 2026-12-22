@@ -82,17 +82,17 @@ body.idle { cursor: none; }
 .picker .selected button:hover { opacity: 1; }
 
 .picker .browser { border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
-.picker .crumb { padding: 8px 10px; background: #1f1f1f; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px; }
-.picker .crumb a { color: #9cf; text-decoration: none; cursor: pointer; }
-.picker .list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
-.picker .list li { display: flex; align-items: center; border-top: 1px solid #222; }
-.picker .list li .open { flex: 1; background: none; border: 0; text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
-.picker .list li .open:hover { background: #222; }
-.picker .list li .add { background: none; border: 0; color: #9cf; padding: 9px 12px; white-space: nowrap; }
-.picker .list li .add:disabled { color: #6a6; cursor: default; }
-.picker .list li.msg { padding: 9px 10px; opacity: .6; }
-.picker .list li.here { background: #1b1b1b; }
-.picker .list li.here .open { font-style: italic; opacity: .8; cursor: default; }
+.picker .crumb, .nasAdd .crumb { padding: 8px 10px; background: #1f1f1f; font-size: 13px; display: flex; flex-wrap: wrap; gap: 2px; }
+.picker .crumb a, .nasAdd .crumb a { color: #9cf; text-decoration: none; cursor: pointer; }
+.picker .list, .nasAdd .list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.picker .list li, .nasAdd .list li { display: flex; align-items: center; border-top: 1px solid #222; }
+.picker .list li .open, .nasAdd .list li .open { flex: 1; background: none; border: 0; text-align: left; padding: 9px 10px; overflow-wrap: anywhere; }
+.picker .list li .open:hover, .nasAdd .list li .open:hover { background: #222; }
+.picker .list li .add, .nasAdd .list li .add { background: none; border: 0; color: #9cf; padding: 9px 12px; white-space: nowrap; }
+.picker .list li .add:disabled, .nasAdd .list li .add:disabled { color: #6a6; cursor: default; }
+.picker .list li.msg, .nasAdd .list li.msg { padding: 9px 10px; opacity: .6; }
+.picker .list li.here, .nasAdd .list li.here { background: #1b1b1b; }
+.picker .list li.here .open, .nasAdd .list li.here .open { font-style: italic; opacity: .8; cursor: default; }
 
 
 #pinModal { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; }
@@ -106,7 +106,7 @@ body.idle { cursor: none; }
 .pinBtns .primary { padding: 8px 26px; font-size: 15px; }
 .panel .note { margin: -4px 0 10px; font-size: 13px; opacity: .55; }
 
-.picker .list li.hidden .open { opacity: .45; text-decoration: line-through; }
+.picker .list li.hidden .open, .nasAdd .list li.hidden .open { opacity: .45; text-decoration: line-through; }
 
 /* ---------- toolbar: vertical column on the left ---------- */
 #controls { position: fixed; right: 10px; top: calc(50% - 17px); transform: translateY(-50%); z-index: 3;
@@ -339,3 +339,12 @@ body.zoomed #controls #btnZoomReset { display: flex; }
 #usageTable .bar.ph { background: #e0a040; }
 .usageBtns { gap: 8px; }
 @media (max-width: 700px), (max-height: 500px) { #usageSection { display: none !important; } }
+
+/* Settings: folders added from the NAS */
+.nasAdd { margin: 6px 0 12px; }
+.nasAdd .added { list-style: none; margin: 0 0 8px; padding: 0; }
+.nasAdd .added li { display: flex; align-items: center; gap: 8px; background: #222; border-radius: 6px; padding: 6px 6px 6px 10px; margin-bottom: 6px; }
+.nasAdd .added li span { flex: 1; overflow-wrap: anywhere; }
+.nasAdd .added li small { color: #888; }
+.nasAdd .added button { background: none; border: 0; opacity: .6; padding: 2px 8px; }
+.nasAdd .nasBrowser { margin-top: 8px; border: 1px solid #2a2a2a; border-radius: 8px; overflow: hidden; }
