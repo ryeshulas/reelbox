@@ -183,6 +183,10 @@ Added folders sit at the top level of that root next to anything mounted at `/me
 use the folder's name (with "(2)" added if that name is taken). Remove one with ✕. A folder can only be public or
 private, and a private folder inside a public one is skipped in public mode. Set `LIBRARY_ROOT` to use another path.
 
+**Drag & drop.** Drop photos or videos from your computer onto the window to show them immediately. They're played
+from your computer (not uploaded or added to the library) and stay up until you press next, which returns to your
+library. Formats depend on your browser — e.g. HEIC photos and HEVC videos usually only work in Safari.
+
 **Clips.** Press the scissors button (or E) on a video to open the clip bar: set start and end, preview, choose
 Exact (frame-accurate H.264 MP4, rotation applied) or Fast (original streams, starts at a keyframe), and save. "This
 device" downloads it — desktop Chrome and Edge let you pick any folder. "A NAS folder" needs a writable mount at

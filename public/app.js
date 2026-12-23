@@ -37,7 +37,7 @@
   let tc = null;            // { offset, duration } while the current video is a server-transcoded stream
   let target = null;        // index being faded to (fade transition in progress)
   const withParams = (u, q) => u + (u.includes('?') ? '&' : '?') + q;
-  const mediaUrl = (it) => 'media/' + it.id + (it.s === 'prv' && authToken ? '?t=' + encodeURIComponent(authToken) : '');
+  const mediaUrl = (it) => it.local || 'media/' + it.id + (it.s === 'prv' && authToken ? '?t=' + encodeURIComponent(authToken) : '');
 
   // ---------- utils ----------
   function shuffle(arr) {
@@ -247,7 +247,7 @@
   // Fade out, then switch (when the fade transition is on)
   let fadeTimer = null;
   function show(i, instant) {
-    if (!items.length) { clearStage(); return; }
+    if (!items.length && !queue[i]) { clearStage(); return; }
     if (i < 0) return;
     clearTimeout(fadeTimer);
     if (config.transition === 'fade' && cur && !instant) {
@@ -264,6 +264,7 @@
     $('emptyMsg').hidden = true;
     if (clip) closeClip();
     qi = i; cur = queue[i]; timer = null; tc = null;
+    if (!cur.local && dropHoldBefore !== null) { const h = dropHoldBefore; dropHoldBefore = null; if (hold !== h) setHold(h); }
     setTimeout(saveResume, 0);
     if (detailsOn) renderDetails();
     rot = 0;
@@ -348,6 +349,7 @@
   }
 
   function skipBroken() {
+    if (cur && cur.local) { toast(`This browser can't show ${cur.file.name}`, 3000); return; }
     toast('Could not play ' + (cur ? cur.n.split('/').pop() : 'file') + ' — skipping');
     const my = seq;
     setTimeout(() => { if (my === seq) next(); }, 1200);
@@ -361,7 +363,7 @@
     timer = { kind, total, remaining: total };
   }
 
-  function next() { if (items.length) show((target ?? qi) + 1); }
+  function next() { const i = (target ?? qi) + 1; if (items.length || queue[i]) show(i); }
 
   // Skip the rest of this folder and jump to another random folder
   function nextFolder() {
@@ -452,6 +454,7 @@
   // If the browser can't decode a video (common with HEVC/H.265), switch to a converted stream
   video.addEventListener('error', () => {
     if (!video.getAttribute('src')) return;
+    if (cur && cur.local) { toast(`This browser can't play ${cur.file.name}`, 3000); const my = seq; setTimeout(() => { if (my === seq && queue[qi + 1]) next(); }, 1500); return; }
     if (cur && cur.t === 'v' && !tc && config.tools && config.tools.transcode) startTranscode(0, seq);   // includes a failed converted copy
     else skipBroken();
   });
@@ -534,8 +537,9 @@
     updateTimeLabel();
     $('btnNextFolder').disabled = playMode !== 'folders';
     $('btnCapture').disabled = !(cur && cur.t === 'v' && video.paused);
-    $('btnClip').disabled = !(cur && cur.t === 'v' && config.tools && config.tools.clip);
-    $('btnDownload').disabled = $('btnRotate').disabled = $('btnFav').disabled = $('btnHide').disabled = !cur;
+    $('btnClip').disabled = !(cur && cur.t === 'v' && !cur.local && config.tools && config.tools.clip);
+    $('btnRotate').disabled = !cur;
+    $('btnDownload').disabled = $('btnFav').disabled = $('btnHide').disabled = !cur || !!cur.local;
     const isFav = !!(cur && favs.has(cur.id));
     $('btnFav').classList.toggle('on', isFav);
     $('icoFav').innerHTML = `<path d="${isFav ? HEART_FULL : HEART_LINE}"/>`;
@@ -552,6 +556,7 @@
     if (!cur) return;
     const parts = cur.n.split('/');
     $('infoName').textContent = parts.pop();
+    if (cur.local) { $('infoPos').textContent = 'Dropped from this computer'; return; }
     let pos = parts.join('/');
     if (playMode === 'folders') {
       const list = items.filter((it) => folderOf(it) === folderOf(cur));
@@ -630,6 +635,33 @@
     const inside = (id) => path.some((el) => el.id === id);
     if (inside('controls')) track(BTN_ACTION[b.id], 'toolbar');
     else if (inside('moreMenu')) track(BTN_ACTION[b.id] || (inside('speedBtns') ? 'speed' : inside('typeBtns') ? 'type' : null), 'more');
+  });
+
+  // ---------- drag & drop: show files from this computer (played straight from the computer, nothing is uploaded) ----------
+  const DROP_IMG = /\.(jpe?g|png|gif|webp|avif|bmp|svg|heic|heif)$/i, DROP_VID = /\.(mp4|m4v|mov|webm|mkv|ogv|avi)$/i;
+  let dragDepth = 0, dropHoldBefore = null;   // auto-advance setting from before the drop, restored once you leave the dropped files
+  const hasFiles = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+  document.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('dropZone').hidden = false; });
+  document.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  document.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; if (--dragDepth <= 0) { dragDepth = 0; $('dropZone').hidden = true; } });
+  document.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; $('dropZone').hidden = true;
+    const files = [...e.dataTransfer.files];
+    const dropped = [];
+    for (const f of files) {
+      const t = (f.type || '').startsWith('video/') || DROP_VID.test(f.name) ? 'v' : (f.type || '').startsWith('image/') || DROP_IMG.test(f.name) ? 'i' : null;
+      if (!t) continue;
+      dropped.push({ id: 'local:' + Math.random().toString(36).slice(2), local: URL.createObjectURL(f), file: f, t, n: f.name, s: 'local', d: '', m: Math.floor((f.lastModified || 0) / 1000) });
+    }
+    if (!dropped.length) { toast(files.length ? 'Only photos and videos can be shown' : 'Nothing to show', 2000); return; }
+    track('drop', 'drop');
+    if (dropHoldBefore === null) dropHoldBefore = hold;
+    if (!hold) setHold(true);   // stay on it until you move on
+    const at = qi + 1;
+    queue.splice(at, 0, ...dropped);
+    show(at, true);
+    toast(dropped.length === 1 ? `Showing ${dropped[0].n} — next/swipe to go back to your library` : `Showing ${dropped.length} dropped files — next to step through them`, 3000);
   });
 
   // ---------- input ----------
@@ -729,6 +761,17 @@
     const body = $('detailsBody');
     if (!cur) { body.textContent = ''; return; }
     const it = cur, my = ++detailsSeq;
+    if (it.local) {   // dropped file: only what the browser knows
+      const f = it.file, rows = [['File', f.name], ['Size', `${(f.size / 1048576).toFixed(1)} MB`], ['Type', f.type || '—'],
+        ['Modified', f.lastModified ? new Date(f.lastModified).toLocaleString() : '—']];
+      if (it.t === 'v' && video.videoWidth) rows.push(['Video', `${video.videoWidth}×${video.videoHeight}, ${fmt(vDur())}`]);
+      if (it.t === 'i' && image.naturalWidth) rows.push(['Image', `${image.naturalWidth}×${image.naturalHeight}`]);
+      body.innerHTML = '<p class="dnote">Dropped from this computer — not in the library</p>';
+      const dl = document.createElement('dl');
+      rows.forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); });
+      body.appendChild(dl);
+      return;
+    }
     let d = detailsCache.get(it.id);
     if (!d) {
       body.innerHTML = '<p class="dnote">Loading…</p>';
@@ -807,7 +850,7 @@
   const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', heic: 'image/jpeg', heif: 'image/jpeg', avif: 'image/avif',
     mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm', mkv: 'video/x-matroska' };
   function castCurrent() {
-    if (!castSession || !cur || !window.chrome || !chrome.cast) return;
+    if (!castSession || !cur || cur.local || !window.chrome || !chrome.cast) return;
     const ext = cur.n.split('.').pop().toLowerCase();
     let rel = mediaUrl(cur), type = MIME[ext] || (cur.t === 'v' ? 'video/mp4' : 'image/jpeg');
     if (cur.t === 'v' && cur.cv && !tc) { rel = withParams(rel, 'cv=1'); type = 'video/mp4'; }
@@ -937,12 +980,12 @@
         ['btnMute', muted || autoMuted ? 'Unmute' : 'Mute', () => { if (muted || autoMuted) { unlockSound(); setMuted(false); } else setMuted(true); }],
       ]],
       ['This item', [
-        ['btnFav', cur && favs.has(cur.id) ? 'Remove from favourites' : 'Add to favourites', toggleFav, !cur],
-        ['btnHide', 'Never show this file', hideCurrent, !cur],
+        ['btnFav', cur && favs.has(cur.id) ? 'Remove from favourites' : 'Add to favourites', toggleFav, !cur || !!(cur && cur.local)],
+        ['btnHide', 'Never show this file', hideCurrent, !cur || !!(cur && cur.local)],
         ['btnRotate', 'Rotate 90°', rotate, !cur],
-        ['btnDownload', 'Download', downloadCurrent, !cur],
+        ['btnDownload', 'Download', downloadCurrent, !cur || !!(cur && cur.local)],
         ['btnCapture', 'Save paused frame', captureFrame, !vPaused],
-        ['btnClip', 'Clip part of this video', openClip, !(cur && cur.t === 'v' && config.tools && config.tools.clip)],
+        ['btnClip', 'Clip part of this video', openClip, !(cur && cur.t === 'v' && !cur.local && config.tools && config.tools.clip)],
         ['mDetails', detailsOn ? 'Hide details' : 'Show details', toggleDetails, !cur],
       ]],
       ['Screen', [
@@ -1036,6 +1079,7 @@
   }
   async function toggleFav() {
     if (!cur) return;
+    if (cur.local) { toast("That's a dropped file from this computer — not in the library", 2000); return; }
     const it = cur, on = !favs.has(it.id);
     on ? favs.add(it.id) : favs.delete(it.id);
     updateButtons();
@@ -1044,6 +1088,7 @@
   }
   async function hideCurrent() {
     if (!cur) return;
+    if (cur.local) { toast("That's a dropped file from this computer — not in the library", 2000); return; }
     const it = cur;
     try { await mark(it.id, { hidden: true }); } catch (e) { toast('Could not hide: ' + e.message); return; }
     items = items.filter((x) => x.id !== it.id);
@@ -1070,6 +1115,7 @@
   }
   function downloadCurrent() {
     if (!cur) return;
+    if (cur.local) { toast('Already on this computer', 1500); return; }
     const u = mediaUrl(cur);
     saveUrl(u + (u.includes('?') ? '&' : '?') + 'dl=1');
     toast('Downloading ' + cur.n.split('/').pop(), 1500);
@@ -1150,6 +1196,7 @@
   function openClip() {
     if (!cur || cur.t !== 'v') { toast('Clipping works on videos'); return; }
     if (!config.tools || !config.tools.clip) { toast('Clipping needs ffmpeg in the container'); return; }
+    if (cur.local) { toast('Clipping works on library videos, not dropped files', 2500); return; }
     if (clip) return;
     const d = vDur(), t = vTime();
     const start = Math.max(0, Math.min(t, Math.max(0, d - 1)));
@@ -1527,7 +1574,7 @@
   // Load the library for the current mode from scratch and restart playback
   // ---- resume where this device left off (public mode only, stored in this browser) ----
   function saveResume() {
-    if (mode !== 'public' || !cur || !config.resume) return;
+    if (mode !== 'public' || !cur || cur.local || !config.resume) return;
     try {
       localStorage.setItem('reelbox.resume', JSON.stringify({
         id: cur.id, playMode, time: cur.t === 'v' && !tc ? Math.floor(vTime()) : 0, at: Date.now(),
@@ -1805,9 +1852,9 @@
     mode: 'Play order', mute: 'Mute', faster: 'Wait time +', slower: 'Wait time −', speed: 'Video speed', type: 'Photos / videos',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Back to 100%', zoom: 'Zoom by pinch / wheel / double-tap',
     fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame', clip: 'Clip video',
-    details: 'Details', more: '⋯ More menu', menu: '☰ Menu', full: 'Full screen', cast: 'Cast', install: 'Install as app', settings: 'Settings',
+    details: 'Details', drop: 'Drag & drop a file', more: '⋯ More menu', menu: '☰ Menu', full: 'Full screen', cast: 'Cast', install: 'Install as app', settings: 'Settings',
   };
-  const HOW_LABEL = { toolbar: 'toolbar', menu: 'menu', more: '⋯ menu', key: 'keys', swipe: 'swipe', tap: 'tap', wheel: 'wheel', pinch: 'pinch', panel: 'folder list' };
+  const HOW_LABEL = { toolbar: 'toolbar', menu: 'menu', more: '⋯ menu', key: 'keys', swipe: 'swipe', tap: 'tap', wheel: 'wheel', pinch: 'pinch', panel: 'folder list', drop: 'drop' };
   const PHONE_BAR = new Set(['folders', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'settings', 'menu']);
   const DESK_BAR = new Set(Object.values(BTN_ACTION).filter((a) => !['details', 'cast', 'install', 'menu'].includes(a)));
   let usageData = null, usageSort = 'total';

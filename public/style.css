@@ -391,3 +391,9 @@ body.clipping #timeline { opacity: 1 !important; }
   .clipPt input { width: 64px; }
   #clipBar select { max-width: 150px; }
 }
+
+/* drag & drop overlay */
+#dropZone { position: fixed; inset: 0; z-index: 80; background: rgba(0,0,0,.6); display: grid; place-items: center; pointer-events: none; }
+#dropZone[hidden] { display: none; }
+#dropZone > div { border: 3px dashed rgba(255,255,255,.7); border-radius: 18px; padding: 40px 56px; font-size: 22px; text-align: center; color: #fff; }
+#dropZone small { display: block; font-size: 14px; opacity: .7; margin-top: 8px; }

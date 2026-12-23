@@ -3,6 +3,14 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.13.0 — 2026-12-22
+
+- Drag & drop: drop photos or videos from your computer onto the Reelbox window to show them right away. They play
+  straight from your computer (nothing is uploaded), stay on screen until you move on, and Next/swipe goes back to
+  your library where you left off. Several files at once are shown in turn. Zoom, rotate, speed and saving a paused
+  frame work; favourite, hide, download, clip and cast are for library files only. Details shows the file's size,
+  type and dimensions
+
 ## 1.12.0 — 2026-12-22
 
 - Clip videos: the scissors button (or E; on phones Menu → Clip part of this video) opens a clip bar. Set the start

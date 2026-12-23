@@ -440,8 +440,8 @@ async function saveMarks() {
 const USAGE_FILE = path.join(CONFIG_DIR, 'usage.json');
 const USAGE_ACTIONS = new Set(['replay', 'folders', 'nextFolder', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'hide', 'rotate',
   'download', 'more', 'capture', 'faster', 'slower', 'hold', 'mode', 'mute', 'full', 'settings', 'menu', 'details', 'cast',
-  'install', 'speed', 'type', 'next', 'prev', 'playpause', 'zoom', 'search', 'playFolder', 'clip']);
-const USAGE_HOW = new Set(['toolbar', 'menu', 'more', 'key', 'swipe', 'tap', 'wheel', 'pinch', 'panel']);
+  'install', 'speed', 'type', 'next', 'prev', 'playpause', 'zoom', 'search', 'playFolder', 'clip', 'drop']);
+const USAGE_HOW = new Set(['toolbar', 'menu', 'more', 'key', 'swipe', 'tap', 'wheel', 'pinch', 'panel', 'drop']);
 let usage = { since: Date.now(), devices: {} };
 let usageDirty = false;
 async function loadUsage() {
