@@ -1637,7 +1637,7 @@
       if (e.status === 401 && mode === 'private') { await enterPublic(); }
       else updateStatus({ error: e.message });
     }
-    pollTimer = setTimeout(poll, libScanning ? 2000 : 20000);   // new files show up quickly (server watches folders)
+    pollTimer = setTimeout(poll, libScanning ? 5000 : 20000);   // new files show up quickly (server watches folders)
   }
 
   function updateStatus(lib) {

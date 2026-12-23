@@ -3,6 +3,16 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.13.1 — 2026-12-22
+
+- Fix: freezes/lock-ups with large libraries. Once anything had been favourited or hidden, every player re-downloaded
+  the whole library and rebuilt its queue on each check (every 20 s, every 2 s during a scan). Now an unchanged
+  library is never re-sent
+- Rescans that find no changes no longer make players reload; capture dates read in the background are published
+  once at the end (not every 2,000 files); pre-converted videos are announced at most once a minute
+- While files keep arriving (e.g. during a big copy), rescans are spaced further apart when they take long
+- The library list is gzip-compressed (about 20× smaller)
+
 ## 1.13.0 — 2026-12-22
 
 - Drag & drop: drop photos or videos from your computer onto the Reelbox window to show them right away. They play

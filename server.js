@@ -7,6 +7,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { pipeline } = require('stream');
 const media = require('./media');
 const immich = require('./immich');
@@ -88,6 +89,7 @@ const DEFAULT_SETTINGS = {
 };
 
 let settings = { ...DEFAULT_SETTINGS };
+let cvBumpTimer = null;
 let marksVersion = 0;   // bumps the library version clients see when favourites/hidden change
 let library = { version: 0, scanning: false, scannedAt: null, public: [], private: [], error: null };
 
@@ -126,6 +128,19 @@ function decId(id) {
 function sendJson(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
+}
+// Large replies (the library list): gzip them when the browser accepts it
+function sendJsonGz(req, res, code, obj) {
+  const body = JSON.stringify(obj);
+  if (body.length < 32768 || !/\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(body);
+  }
+  zlib.gzip(body, { level: 4 }, (err, gz) => {
+    if (err) { res.writeHead(500); return res.end(); }
+    res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    res.end(gz);
+  });
 }
 function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
@@ -352,9 +367,28 @@ async function saveMeta() {
   await fsp.writeFile(META_FILE + '.tmp', JSON.stringify(obj));
   await fsp.rename(META_FILE + '.tmp', META_FILE);
 }
+function librarySignature() {
+  const h = crypto.createHash('sha1');
+  for (const list of [library.public, library.private]) {   // sorted: files are found in a different order every scan
+    h.update(list.map((it) => `${it.id}|${it.m}|${it.c || 0}|${it.cv || 0}|${it.lv || ''}|${it.lp || ''}`).sort().join('\n'));
+    h.update('#');
+  }
+  return h.digest('base64');
+}
 // Read capture dates for new/changed files in the background, then publish them
+let lastPublish = 0;
+function publishDates() {   // copy freshly read dates onto the library and let open players pick them up
+  lastPublish = Date.now();
+  for (const it of library.public.concat(library.private)) {
+    const v = metaCache.get(it.id);
+    if (v && v[2]) it.c = v[2];
+  }
+  const sig = librarySignature();
+  if (sig !== library.sig) { library.sig = sig; library.version += 1; }
+}
 async function metaPass(list) {
   if (metaRunning) return;
+  lastPublish = Date.now();
   metaRunning = true;
   const started = Date.now();
   try {
@@ -362,11 +396,7 @@ async function metaPass(list) {
       const chunk = list.slice(i, i + 2000);
       const dates = await media.readCaptureDates(chunk.map((f) => f.abs));
       for (const f of chunk) metaCache.set(f.id, [f.size, f.m, dates.get(f.abs) || 0]);
-      for (const it of library.public.concat(library.private)) {
-        const v = metaCache.get(it.id);
-        if (v && v[2]) it.c = v[2];
-      }
-      library.version += 1;   // let open players pick up the new dates
+      if (Date.now() - lastPublish > 120000 || i + 2000 >= list.length) publishDates();
     }
     await saveMeta();
     log(`Read capture dates for ${list.length} files in ${((Date.now() - started) / 1000).toFixed(1)}s`);
@@ -391,10 +421,12 @@ async function saveSeen() {
 }
 
 // ---------- watch folders for changes ----------
-let watchTimer = null, lastScanStart = 0;
+let watchTimer = null, lastScanStart = 0, lastScanMs = 0;
 function scheduleScan() {
   clearTimeout(watchTimer);
-  const wait = Math.max(8000, 30000 - (Date.now() - lastScanStart));   // settle, and at most one scan per 30 s
+  // settle; at most one scan per 30 s, and while files keep arriving, never spend more than ~1/4 of the time scanning
+  const gap = Math.max(30000, 4 * lastScanMs);
+  const wait = Math.max(8000, gap - (Date.now() - lastScanStart));
   watchTimer = setTimeout(() => scan(), wait);
 }
 const watchers = new Map();   // path -> fs.FSWatcher
@@ -563,9 +595,11 @@ async function scan() {
   try {
     library.public = await scanRoot('public', settings.publicExcluded);
     library.private = await scanRoot('private', settings.privateExcluded);
-    library.version += 1;
+    const sig = librarySignature();
+    if (sig !== library.sig) { library.sig = sig; library.version += 1; }   // players only reload when something changed
     library.scannedAt = new Date().toISOString();
-    log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    lastScanMs = Date.now() - started;
+    log(`Scan complete: ${library.public.length} public, ${library.private.length} private in ${(lastScanMs / 1000).toFixed(1)}s`);
     fileInfo = info;
     if (!seenLoaded || seenDirty) saveSeen().catch(() => {});
     seenLoaded = true;
@@ -700,9 +734,10 @@ async function handle(req, res) {
       : library.public;
     const items = marks.hidden.size ? all.filter((i) => !marks.hidden.has(i.id)) : all;
     const favs = items.filter((i) => marks.fav.has(i.id)).map((i) => i.id);
-    const meta = { scope, version: library.version + marksVersion * 1e6, scanning: library.scanning, scannedAt: library.scannedAt, count: items.length, error: library.error };
-    if (url.searchParams.has('meta') || (since && Number(since) === library.version)) return sendJson(res, 200, meta);
-    return sendJson(res, 200, { ...meta, items, favs });
+    const version = library.version + marksVersion * 1e6;   // changes when files or favourites/hidden change
+    const meta = { scope, version, scanning: library.scanning, scannedAt: library.scannedAt, count: items.length, error: library.error };
+    if (url.searchParams.has('meta') || (since && Number(since) === version)) return sendJson(res, 200, meta);
+    return sendJsonGz(req, res, 200, { ...meta, items, favs });
   }
 
   if (p.startsWith('/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -958,7 +993,7 @@ async function handle(req, res) {
     videos: () => [...fileInfo.values()].filter((f) => f.t === 'v' && !marks.hidden.has(f.id)),
     onReady: (id) => {
       for (const it of library.public.concat(library.private)) if (it.id === id) it.cv = 1;
-      library.version += 1;
+      if (!cvBumpTimer) cvBumpTimer = setTimeout(() => { cvBumpTimer = null; library.sig = librarySignature(); library.version += 1; }, 60000);
     },
   }).catch((e) => log('Video conversion cache unavailable:', e.message));
   try { media.initCache(CONFIG_DIR); } catch (e) { log('Cannot create cache folder:', e.message); }
