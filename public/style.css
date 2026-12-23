@@ -312,7 +312,7 @@ body:has(#holdBadge:not([hidden])):has(#typeBadge:not([hidden])) #scopeBadge { t
 .sheetSeg b { min-width: 42px; text-align: center; font-variant-numeric: tabular-nums; }
 @media (max-width: 700px), (max-height: 500px) {
   /* phones: a short toolbar; everything else is in the labelled menu */
-  #controls > button:not(#btnFolders):not(#btnZoomIn):not(#btnZoomOut):not(#btnZoomReset):not(#btnFav):not(#btnSettings):not(#btnMenu), #controls #timeAdj, #controls .sep { display: none !important; }
+  #controls > button:not(#btnFolders):not(#btnRepeat):not(#btnZoomIn):not(#btnZoomOut):not(#btnZoomReset):not(#btnFav):not(#btnSettings):not(#btnMenu), #controls #timeAdj, #controls .sep { display: none !important; }
   #controls { display: flex !important; flex-direction: column; }
   #controls #btnMenu { display: flex; }
 }
@@ -397,3 +397,12 @@ body.clipping #timeline { opacity: 1 !important; }
 #dropZone[hidden] { display: none; }
 #dropZone > div { border: 3px dashed rgba(255,255,255,.7); border-radius: 18px; padding: 40px 56px; font-size: 22px; text-align: center; color: #fff; }
 #dropZone small { display: block; font-size: 14px; opacity: .7; margin-top: 8px; }
+
+/* repeat this video */
+#controls #btnRepeat[hidden] { display: none !important; }
+#btnRepeat.on { background: rgba(255,255,255,.28); border-radius: 10px; color: #fff; }
+#btnRepeat.on svg { fill: #7fd0ff; }
+#repeatBadge { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: rgba(80,180,255,.92);
+  color: #001522; padding: 6px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; z-index: 5; }
+#repeatBadge[hidden] { display: none; }
+body:has(#holdBadge:not([hidden])) #repeatBadge { top: 50px; }

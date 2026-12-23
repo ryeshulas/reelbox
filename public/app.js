@@ -263,6 +263,7 @@
     while (i >= queue.length) extendQueue();
     $('emptyMsg').hidden = true;
     if (clip) closeClip();
+    if (repeatOne && queue[i] !== cur) repeatOne = false;   // repeat is for one video: moving on ends it
     qi = i; cur = queue[i]; timer = null; tc = null;
     if (!cur.local && dropHoldBefore !== null) { const h = dropHoldBefore; dropHoldBefore = null; if (hold !== h) setHold(h); }
     setTimeout(saveResume, 0);
@@ -276,7 +277,7 @@
     if (cur.t === 'v') {
       image.hidden = true; image.removeAttribute('src');
       video.hidden = false;
-      video.loop = hold;
+      video.loop = hold || repeatOne;
       video.muted = muted || autoMuted;
       video.poster = cur.lp ? mediaUrl({ id: cur.lp, s: cur.s }) : '';   // Live Photo: show the still while the clip loads
       if (cur.cv) playSrc(withParams(mediaUrl(cur), 'cv=1'), my);   // converted ahead of time: plays and seeks like any file
@@ -434,9 +435,20 @@
   }
   function setHold(v) {
     hold = v;
-    if (cur && cur.t === 'v') video.loop = hold;
+    if (cur && cur.t === 'v') video.loop = hold || repeatOne;
     document.body.classList.toggle('kbpause', hold);
     $('holdBadge').hidden = !hold;
+    updateButtons();
+  }
+  // Repeat this video: loops the current video until pressed again (or you move to another item)
+  let repeatOne = false;
+  function setRepeat(v) {
+    repeatOne = !!v && !!cur && cur.t === 'v';
+    if (cur && cur.t === 'v') video.loop = hold || repeatOne;
+    if (!repeatOne && cur && cur.t === 'v' && video.ended && !hold) {   // turned off at the very end: carry on as usual
+      const d = videoSecs(); if (d <= 0) next(); else startTimer('after', d);
+    }
+    $('repeatBadge').hidden = !repeatOne;
     updateButtons();
   }
   function setMuted(v) {
@@ -446,7 +458,7 @@
   }
 
   video.addEventListener('ended', () => {
-    if (hold) return;
+    if (repeatOne || hold) { if (tc) replay(); return; }   // a live-converted stream doesn't loop by itself
     const d = videoSecs();
     if (d <= 0) next(); else startTimer('after', d);
     updateButtons();
@@ -548,6 +560,11 @@
     else playing = !hold;
     $('icoMute').innerHTML = `<path d="${muted || autoMuted ? MUTE_PATH : SOUND_PATH}"/>`;
     $('btnHold').classList.toggle('off', hold);
+    const isVid = !!(cur && cur.t === 'v');
+    if ($('btnRepeat').hidden === isVid) { $('btnRepeat').hidden = !isVid; fitToolbar(); }   // only there while a video shows
+    $('btnRepeat').classList.toggle('on', repeatOne);
+    $('btnRepeat').title = repeatOne ? 'Repeating this video — press to stop (Y)' : 'Repeat this video (Y)';
+    $('repeatBadge').hidden = !repeatOne;
     $('icoMode').innerHTML = playMode === 'shuffle' ? SHUFFLE_ICON : FOLDER_ICON;
     $('btnMode').title = playMode === 'shuffle' ? 'Random order — switch to folder by folder (O)' : 'Folder by folder, by date — switch to random (O)';
     document.body.classList.toggle('paused', !playing);
@@ -603,7 +620,7 @@
   const BTN_ACTION = {
     btnReplay: 'replay', btnFolders: 'folders', btnNextFolder: 'nextFolder', btnZoomIn: 'zoomIn', btnZoomOut: 'zoomOut',
     btnZoomReset: 'zoomReset', btnFav: 'fav', btnHide: 'hide', btnRotate: 'rotate', btnDownload: 'download', btnMore: 'more',
-    btnClip: 'clip', btnCapture: 'capture', btnFaster: 'faster', btnSlower: 'slower', btnHold: 'hold', btnMode: 'mode', btnMute: 'mute',
+    btnClip: 'clip', btnRepeat: 'repeat', btnCapture: 'capture', btnFaster: 'faster', btnSlower: 'slower', btnHold: 'hold', btnMode: 'mode', btnMute: 'mute',
     btnFull: 'full', btnSettings: 'settings', btnMenu: 'menu', mDetails: 'details', mCast: 'cast', mInstall: 'install',
   };
   let usageBuf = {}, usageN = 0;
@@ -679,6 +696,7 @@
   $('btnDownload').onclick = downloadCurrent;
   $('btnCapture').onclick = captureFrame;
   $('btnReplay').onclick = replay;
+  $('btnRepeat').onclick = () => setRepeat(!repeatOne);
   $('btnNextFolder').onclick = nextFolder;
   $('btnSlower').onclick = () => adjustTime(-0.5);
   $('btnFaster').onclick = () => adjustTime(0.5);
@@ -976,6 +994,7 @@
         ['btnReplay', 'Restart this item', replay],
         ['btnNextFolder', 'Next random folder', nextFolder, playMode !== 'folders'],
         ['btnHold', hold ? 'Resume auto-advance' : 'Pause auto-advance', () => $('btnHold').click()],
+        ['btnRepeat', repeatOne ? 'Stop repeating this video' : 'Repeat this video', () => setRepeat(!repeatOne), !(cur && cur.t === 'v')],
         ['btnMode', playMode === 'folders' ? 'Play in random order' : 'Play folder by folder', () => $('btnMode').click()],
         ['btnMute', muted || autoMuted ? 'Unmute' : 'Mute', () => { if (muted || autoMuted) { unlockSound(); setMuted(false); } else setMuted(true); }],
       ]],
@@ -1520,7 +1539,7 @@
   const KEY_ACTION = {
     ' ': 'playpause', k: 'playpause', r: 'replay', 0: 'replay', n: 'next', arrowright: 'next', arrowdown: 'next',
     g: 'nextFolder', l: 'folders', '/': 'search', i: 'details', v: 'type', '[': 'speed', ']': 'speed', t: 'rotate',
-    h: 'fav', x: 'hide', d: 'download', c: 'capture', e: 'clip', z: 'zoomReset', '-': 'slower', _: 'slower', '=': 'faster', '+': 'faster',
+    h: 'fav', x: 'hide', d: 'download', c: 'capture', e: 'clip', y: 'repeat', z: 'zoomReset', '-': 'slower', _: 'slower', '=': 'faster', '+': 'faster',
     p: 'prev', arrowleft: 'prev', arrowup: 'prev', a: 'hold', m: 'mute', o: 'mode', f: 'full',
   };
   function keyAction(e) {
@@ -1555,6 +1574,7 @@
       case 'd': case 'D': downloadCurrent(); break;
       case 'c': case 'C': captureFrame(); break;
       case 'e': case 'E': clip ? closeClip() : openClip(); break;
+      case 'y': case 'Y': setRepeat(!repeatOne); break;
       case 'z': case 'Z': resetZoom(); break;
       case 'Escape': resetZoom(); break;
       case '-': case '_': adjustTime(-0.5); break;
@@ -1851,11 +1871,11 @@
     playFolder: 'Play whole folder (▶)', nextFolder: 'Next random folder', replay: 'Restart item', hold: 'Pause auto-advance',
     mode: 'Play order', mute: 'Mute', faster: 'Wait time +', slower: 'Wait time −', speed: 'Video speed', type: 'Photos / videos',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomReset: 'Back to 100%', zoom: 'Zoom by pinch / wheel / double-tap',
-    fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame', clip: 'Clip video',
+    fav: 'Favourite', hide: 'Never show file', rotate: 'Rotate', download: 'Download', capture: 'Save paused frame', clip: 'Clip video', repeat: 'Repeat this video',
     details: 'Details', drop: 'Drag & drop a file', more: '⋯ More menu', menu: '☰ Menu', full: 'Full screen', cast: 'Cast', install: 'Install as app', settings: 'Settings',
   };
   const HOW_LABEL = { toolbar: 'toolbar', menu: 'menu', more: '⋯ menu', key: 'keys', swipe: 'swipe', tap: 'tap', wheel: 'wheel', pinch: 'pinch', panel: 'folder list', drop: 'drop' };
-  const PHONE_BAR = new Set(['folders', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'settings', 'menu']);
+  const PHONE_BAR = new Set(['folders', 'repeat', 'zoomIn', 'zoomOut', 'zoomReset', 'fav', 'settings', 'menu']);
   const DESK_BAR = new Set(Object.values(BTN_ACTION).filter((a) => !['details', 'cast', 'install', 'menu'].includes(a)));
   let usageData = null, usageSort = 'total';
   async function loadUsage() {

@@ -3,6 +3,12 @@
 The version is set in `package.json`. It is shown under the toolbar in the app, and each release is published
 as `ghcr.io/ryeshulas/reelbox:<version>` as well as `:latest`.
 
+## 1.14.0 — 2026-12-23
+
+- Repeat this video: a 🔁 button (or Y) that appears while a video is showing — on desktop and in the phone toolbar.
+  The video plays over and over until you press it again (then auto-advance carries on as usual) or move to another
+  item. A blue "Repeating this video" badge shows while it's on
+
 ## 1.13.1 — 2026-12-22
 
 - Fix: freezes/lock-ups with large libraries. Once anything had been favourited or hidden, every player re-downloaded
